@@ -1,10 +1,17 @@
 import { IonApp, IonRouterOutlet, setupIonicReact } from '@ionic/react'
 import { IonReactRouter } from '@ionic/react-router'
 import { Navigate, Route } from 'react-router-dom'
-import { LoginPage } from './pages/login/LoginPage'
-import { MessagesPage } from './pages/message/MessagesPage'
+import { lazy, Suspense } from 'react'
+import { LoadingSpinner } from './components/loading_spinner/LoadingSpinner'
 import { selectCurrentUser } from './store/slice/authSlice'
 import { useAppSelector } from './store/hooks'
+
+const LoginPage = lazy(() =>
+  import('./pages/login/LoginPage').then((module) => ({ default: module.LoginPage })),
+)
+const MessagesPage = lazy(() =>
+  import('./pages/message/MessagesPage').then((module) => ({ default: module.MessagesPage })),
+)
 
 setupIonicReact()
 
@@ -18,13 +25,25 @@ function App() {
           <Route
             path="/login"
             element={
-              currentUser ? <Navigate to="/messages" replace /> : <LoginPage />
+              currentUser ? (
+                <Navigate to="/messages" replace />
+              ) : (
+                <Suspense fallback={<LoadingSpinner fullscreen message="Loading…" />}>
+                  <LoginPage />
+                </Suspense>
+              )
             }
           />
           <Route
             path="/messages"
             element={
-              currentUser ? <MessagesPage /> : <Navigate to="/login" replace />
+              currentUser ? (
+                <Suspense fallback={<LoadingSpinner fullscreen message="Loading messages…" />}>
+                  <MessagesPage />
+                </Suspense>
+              ) : (
+                <Navigate to="/login" replace />
+              )
             }
           />
           <Route

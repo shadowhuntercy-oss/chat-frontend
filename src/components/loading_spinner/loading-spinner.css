@@ -1,0 +1,28 @@
+.loading-spinner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px 16px;
+  color: var(--app-muted);
+}
+
+.loading-spinner--fullscreen {
+  min-height: 100dvh;
+  width: 100%;
+  background: var(--ion-background-color, var(--app-bg));
+}
+
+.loading-spinner ion-spinner {
+  width: 32px;
+  height: 32px;
+  color: var(--ion-color-primary);
+}
+
+.loading-spinner__message {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+}
