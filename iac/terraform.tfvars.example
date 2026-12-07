@@ -3,3 +3,8 @@ bucket_name = "react-app-test-artifacts-496365232369"
 name_prefix = "react-app"
 environment = "test"
 price_class = "PriceClass_100"
+
+# Integration with ../serverless. Empty API URL uses the local Vite proxy.
+api_base_url   = ""
+pusher_key     = ""
+pusher_cluster = "ap1"

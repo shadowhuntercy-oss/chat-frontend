@@ -1,0 +1,52 @@
+:root {
+  --ion-font-family:
+    'Inter', 'Segoe UI', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+
+  --ion-color-primary: #6366f1;
+  --ion-color-primary-rgb: 99, 102, 241;
+  --ion-color-primary-contrast: #ffffff;
+  --ion-color-primary-contrast-rgb: 255, 255, 255;
+  --ion-color-primary-shade: #575ad4;
+  --ion-color-primary-tint: #7375f2;
+
+  --ion-color-success: #16a34a;
+  --ion-color-success-rgb: 22, 163, 74;
+  --ion-color-success-contrast: #ffffff;
+  --ion-color-success-contrast-rgb: 255, 255, 255;
+  --ion-color-success-shade: #138f41;
+  --ion-color-success-tint: #2dac5c;
+
+  --ion-background-color: #f4f6fb;
+  --ion-background-color-rgb: 244, 246, 251;
+  --ion-text-color: #1f2333;
+  --ion-text-color-rgb: 31, 35, 51;
+
+  --app-bg: #eef1f8;
+  --app-surface: #ffffff;
+  --app-surface-2: #f5f7fc;
+  --app-text: #1f2333;
+  --app-strong: #101322;
+  --app-muted: #7b849b;
+  --app-line: #e8ebf3;
+  --app-shadow: 0 18px 45px rgba(30, 41, 90, 0.12);
+  --bubble-theirs: #f1f3fa;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ion-background-color: #0f1117;
+    --ion-background-color-rgb: 15, 17, 23;
+    --ion-text-color: #e6e8f2;
+    --ion-text-color-rgb: 230, 232, 242;
+
+    --app-bg: #0b0d13;
+    --app-surface: #151823;
+    --app-surface-2: #1c2030;
+    --app-text: #e6e8f2;
+    --app-strong: #f5f7ff;
+    --app-muted: #98a1b8;
+    --app-line: #242939;
+    --app-shadow: 0 18px 45px rgba(0, 0, 0, 0.45);
+    --bubble-theirs: #222738;
+  }
+}

@@ -19,6 +19,18 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
+    # Vite reads VITE_-prefixed variables at build time and embeds them in dist/.
+    # The VITE_* names are preferred; the old deploy variable names still work.
+    env:
+      VITE_ENVIRONMENT: ${{ vars.VITE_ENVIRONMENT || 'test' }}
+      VITE_AWS_REGION: ${{ vars.VITE_AWS_REGION || vars.AWS_REGION || 'ap-southeast-2' }}
+      VITE_S3_BUCKET: ${{ vars.VITE_S3_BUCKET || vars.S3_BUCKET }}
+      VITE_CLOUDFRONT_DISTRIBUTION_ID: ${{ vars.VITE_CLOUDFRONT_DISTRIBUTION_ID || vars.CLOUDFRONT_DISTRIBUTION_ID }}
+      VITE_SITE_URL: ${{ vars.VITE_SITE_URL }}
+      VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+      VITE_PUSHER_KEY: ${{ vars.VITE_PUSHER_KEY }}
+      VITE_PUSHER_CLUSTER: ${{ vars.VITE_PUSHER_CLUSTER || 'ap1' }}
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4

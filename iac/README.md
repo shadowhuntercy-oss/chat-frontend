@@ -38,6 +38,16 @@ terraform -chdir=iac output -raw cloudfront_distribution_id
 
 `terraform destroy` removes the bucket (with objects, because `force_destroy = true`), OAC, policy, and distribution.
 
+### Generated Vite env file
+
+`apply` also renders `../.env.dev` (gitignored) from `templates/env.tftpl` with the `VITE_`-prefixed values the dev server can read:
+
+```bash
+terraform -chdir=iac output -raw env_file_path   # ../.env.dev
+```
+
+`bun run dev` starts Vite with `--mode dev`, so the file is picked up. Only `VITE_*` variables are exposed to client code.
+
 ## 2. Configure GitHub Actions
 
 Workflow: `.github/workflows/deploy.yml` (builds with Bun, syncs `dist/` to the bucket root, invalidates CloudFront on push to `main` or manual trigger).
@@ -46,9 +56,26 @@ Repository **Variables**:
 
 | Variable | Value |
 |---|---|
-| `S3_BUCKET` | `react-app-test-artifacts-496365232369` |
-| `CLOUDFRONT_DISTRIBUTION_ID` | Terraform output `cloudfront_distribution_id` |
-| `AWS_REGION` | optional, defaults to `ap-southeast-2` |
+| `S3_BUCKET` | `react-app-test-artifacts-496365232369` (fallback for `VITE_S3_BUCKET`) |
+| `CLOUDFRONT_DISTRIBUTION_ID` | Terraform output `cloudfront_distribution_id` (fallback for `VITE_CLOUDFRONT_DISTRIBUTION_ID`) |
+| `AWS_REGION` | optional, defaults to `ap-southeast-2` (fallback for `VITE_AWS_REGION`) |
+
+The build step also reads these `VITE_`-prefixed repository variables; Vite embeds only `VITE_*` names into the bundle. They can use the same values as `.env.dev`, so the deployed bundle matches local dev:
+
+| Variable | Value |
+|---|---|
+| `VITE_ENVIRONMENT` | optional, defaults to `test` |
+| `VITE_AWS_REGION` | optional, falls back to `AWS_REGION` |
+| `VITE_S3_BUCKET` | optional, falls back to `S3_BUCKET` |
+| `VITE_CLOUDFRONT_DISTRIBUTION_ID` | optional, falls back to `CLOUDFRONT_DISTRIBUTION_ID` |
+| `VITE_SITE_URL` | Terraform output `website_url` |
+| `VITE_API_BASE_URL` | deployed `../serverless` API URL; empty uses the local Vite proxy |
+| `VITE_PUSHER_KEY` | public Pusher app key (same key as the serverless `PUSHER_KEY`) |
+| `VITE_PUSHER_CLUSTER` | optional, defaults to `ap1` |
+
+Set `api_base_url`, `pusher_key`, and `pusher_cluster` in `terraform.tfvars` to have
+`terraform apply` write them into the generated `../.env.dev`. The Pusher **secret**
+belongs only on the serverless side and must never be added to a `VITE_` variable.
 
 Repository **Secrets**:
 

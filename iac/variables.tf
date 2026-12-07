@@ -32,3 +32,22 @@ variable "price_class" {
     error_message = "price_class must be PriceClass_All, PriceClass_200, or PriceClass_100."
   }
 }
+
+variable "api_base_url" {
+  description = "Deployed serverless API base URL. Leave empty in local development to use the Vite proxy."
+  type        = string
+  default     = ""
+}
+
+variable "pusher_key" {
+  description = "Public Pusher app key used by the browser. Never put the Pusher app secret here."
+  type        = string
+  default     = ""
+  sensitive   = false
+}
+
+variable "pusher_cluster" {
+  description = "Pusher cluster used by both the serverless publisher and the browser client."
+  type        = string
+  default     = "ap1"
+}

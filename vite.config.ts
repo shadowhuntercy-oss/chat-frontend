@@ -8,4 +8,13 @@ export default defineConfig({
     apply: 'serve',
   },
   plugins: [react()],
+  server: {
+    proxy: {
+      // Local serverless Fastify server (see ../serverless). Avoids browser CORS.
+      '/auth': 'http://localhost:3000',
+      '/users': 'http://localhost:3000',
+      '/conversations': 'http://localhost:3000',
+      '/health': 'http://localhost:3000',
+    },
+  },
 })

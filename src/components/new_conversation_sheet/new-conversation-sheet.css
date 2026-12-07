@@ -1,0 +1,117 @@
+ion-modal.new-conversation-sheet {
+  --border-radius: 26px 26px 0 0;
+}
+
+@media (min-width: 768px) {
+  ion-modal.new-conversation-sheet {
+    --width: 520px;
+  }
+}
+
+.new-conversation-sheet::part(content) {
+  border-radius: 26px 26px 0 0;
+  background: var(--app-surface);
+}
+
+.new-conversation-sheet::part(handle) {
+  background: var(--app-line);
+  width: 44px;
+}
+
+.new-conversation-sheet__content {
+  --background: var(--app-surface);
+}
+
+.new-conversation-sheet__inner {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 10px 26px calc(30px + env(safe-area-inset-bottom, 0px));
+}
+
+.new-conversation-sheet__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.new-conversation-sheet__eyebrow {
+  color: var(--ion-color-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.new-conversation-sheet__heading h2 {
+  margin: 4px 0 0;
+  color: var(--app-strong);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.new-conversation-sheet__close {
+  --color: var(--app-muted);
+  margin: 0 -8px 0 0;
+  height: 38px;
+}
+
+.new-conversation-sheet__subtitle {
+  margin: 10px 0 18px;
+  color: var(--app-muted);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.new-conversation-sheet__search {
+  --border-radius: 12px;
+  --background: var(--app-surface-2);
+}
+
+.new-conversation-sheet__error,
+.new-conversation-sheet__empty {
+  margin: 16px 2px;
+  color: var(--app-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.new-conversation-sheet__empty:not(p) {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.new-conversation-sheet__error {
+  color: var(--ion-color-danger);
+}
+
+.new-conversation-sheet__list {
+  margin-top: 12px;
+  padding: 0;
+  background: transparent;
+}
+
+.new-conversation-sheet__list ion-item {
+  --background: transparent;
+  --background-hover: var(--app-surface-2);
+  --border-radius: 12px;
+  --padding-start: 8px;
+  --inner-padding-end: 8px;
+  --min-height: 64px;
+}
+
+.new-conversation-sheet__list h3 {
+  margin: 0;
+  color: var(--app-text);
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.new-conversation-sheet__list p {
+  margin: 3px 0 0;
+  color: var(--app-muted);
+  font-size: 12px;
+}

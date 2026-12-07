@@ -1,0 +1,81 @@
+.app-header ion-toolbar {
+  --background: var(--app-surface);
+  --color: var(--app-text);
+  --border-color: var(--app-line);
+  border-bottom: 1px solid var(--app-line);
+  padding-inline: 8px;
+}
+
+.app-header ion-title {
+  color: var(--app-strong);
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.refresh-button {
+  --color: var(--app-muted);
+  margin-right: 2px;
+}
+
+.signout-button {
+  --color: var(--app-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.signout-button:hover {
+  --color: var(--ion-color-primary);
+}
+
+ion-content.messenger-content {
+  --background: var(--app-bg);
+}
+
+ion-content.messenger-content::part(scroll) {
+  overflow: hidden;
+}
+
+.messenger {
+  display: grid;
+  grid-template-columns: 336px minmax(0, 1fr);
+  height: 100%;
+  min-height: 0;
+}
+
+@media (max-width: 900px) {
+  .messenger {
+    grid-template-columns: 300px minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .messenger {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .messenger .chat-pane {
+    display: none;
+  }
+
+  .messenger.messenger--chat-open .conversation-pane {
+    display: none;
+  }
+
+  .messenger.messenger--chat-open .chat-pane {
+    display: flex;
+  }
+
+  .signout-label {
+    display: none;
+  }
+
+  .signout-button {
+    --padding-start: 8px;
+    --padding-end: 8px;
+  }
+
+  .app-header ion-title {
+    font-size: 16px;
+  }
+}

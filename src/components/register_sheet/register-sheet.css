@@ -1,0 +1,92 @@
+ion-modal.register-sheet {
+  --border-radius: 26px 26px 0 0;
+}
+
+@media (min-width: 768px) {
+  ion-modal.register-sheet {
+    --width: 500px;
+    --border-radius: 26px 26px 0 0;
+  }
+}
+
+.register-sheet::part(content) {
+  border-radius: 26px 26px 0 0;
+  background: var(--app-surface);
+}
+
+.register-sheet::part(handle) {
+  background: var(--app-line);
+  width: 44px;
+}
+
+.register-sheet__content {
+  --background: var(--app-surface);
+}
+
+.register-sheet__inner {
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 10px 26px calc(30px + env(safe-area-inset-bottom, 0px));
+}
+
+.register-sheet__heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.register-sheet__eyebrow {
+  color: var(--ion-color-primary);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.register-sheet__heading h2 {
+  margin: 4px 0 0;
+  color: var(--app-strong);
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.register-sheet__close {
+  --color: var(--app-muted);
+  margin: 0 -8px 0 0;
+  height: 38px;
+}
+
+.register-sheet__subtitle {
+  margin: 10px 0 22px;
+  color: var(--app-muted);
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.register-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.register-submit {
+  margin-top: 8px;
+}
+
+.register-cancel {
+  --color: var(--app-muted);
+  margin-top: 2px;
+  font-size: 13.5px;
+}
+
+@media (max-width: 480px) {
+  .register-sheet__inner {
+    padding-inline: 20px;
+  }
+
+  .register-sheet__heading h2 {
+    font-size: 20px;
+  }
+}

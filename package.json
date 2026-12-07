@@ -4,14 +4,22 @@
   "version": "0.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite --mode dev",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview"
   },
   "dependencies": {
+    "@ionic/react": "^9.0.15",
+    "@ionic/react-router": "^9.0.15",
+    "@reduxjs/toolkit": "^2.16.0",
+    "ionicons": "^8.1.1",
+    "pusher-js": "^8.6.0",
     "react": "^19.3.1",
-    "react-dom": "^19.3.1"
+    "react-dom": "^19.3.1",
+    "react-redux": "^9.3.1",
+    "react-router": "6",
+    "react-router-dom": "6"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
