@@ -131,7 +131,7 @@ export function LoginPage() {
             </IonButton>
 
             <p className="demo-hint">
-              Accounts are served by the local <code>../serverless</code> API.
+              Accounts are served by <code>serverless</code> API.
               Register first, then sign in with the same email and password.
             </p>
           </div>

@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Provider } from 'react-redux'
+import { registerSW } from 'virtual:pwa-register'
 
 import '@ionic/react/css/core.css'
 import '@ionic/react/css/normalize.css'
@@ -17,6 +18,9 @@ import './theme/app.css'
 
 import App from './App'
 import { store } from './store'
+
+// `autoUpdate` mode reloads the page when a new service worker takes over.
+registerSW({ immediate: true })
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
