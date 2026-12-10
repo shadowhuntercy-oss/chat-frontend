@@ -1,9 +1,10 @@
-import {useEffect, useState} from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useRealtimeMessages } from '../../realtime/useRealtimeMessages'
 import {
   clearRegisteredName,
   logout,
+  selectAuthToken,
   selectCurrentUser,
   selectLastRegisteredName,
 } from '../../store/slice/authSlice'
@@ -26,13 +27,17 @@ import {
   sendMessage,
 } from '../../store/slice/chatSlice'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
+import { subscribeToWebPush } from '../../push/webPush'
+import { subscribePush } from '../../api/push'
 import './messages.css'
 
 export const useMessagePage = () => {
     const dispatch = useAppDispatch()
     const navigate = useNavigate()
+    const [searchParams, setSearchParams] = useSearchParams()
 
     const currentUser = useAppSelector(selectCurrentUser)
+    const token = useAppSelector(selectAuthToken)
     const conversations = useAppSelector(selectConversations)
     const activeId = useAppSelector(selectActiveConversationId)
     const activeConversation = useAppSelector(selectActiveConversation)
@@ -56,6 +61,22 @@ export const useMessagePage = () => {
         void dispatch(loadConversations())
       }
     }, [currentUserId, dispatch])
+
+    useEffect(() => {
+      const conversationId = searchParams.get('conversationId')
+      if (!conversationId || !currentUserId) return
+      if (activeId === conversationId && messagesLoaded) {
+        const next = new URLSearchParams(searchParams)
+        next.delete('conversationId')
+        setSearchParams(next, { replace: true })
+        return
+      }
+      dispatch(selectConversation(conversationId))
+      void dispatch(loadMessages(conversationId))
+      const next = new URLSearchParams(searchParams)
+      next.delete('conversationId')
+      setSearchParams(next, { replace: true })
+    }, [searchParams, currentUserId, activeId, messagesLoaded, dispatch, setSearchParams])
 
     const lastMessageAt =
       messages.length > 0 ? messages[messages.length - 1].timestamp : undefined
@@ -102,6 +123,36 @@ export const useMessagePage = () => {
       ).unwrap()
     }
 
+    const handleEnableNotifications = async () => {
+      try {
+        const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY
+        if (!vapidPublicKey) {
+          alert('VAPID public key is not configured (VITE_VAPID_PUBLIC_KEY).')
+          return
+        }
+        if (!token) {
+          alert('You must be logged in to enable notifications.')
+          return
+        }
+        const sub = await subscribeToWebPush(vapidPublicKey)
+        const json = sub.toJSON()
+        if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) {
+          throw new Error('Invalid push subscription keys.')
+        }
+        await subscribePush(
+          {
+            endpoint: json.endpoint,
+            expirationTime: json.expirationTime ?? null,
+            keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+          },
+          token
+        )
+        alert('Notifications enabled.')
+      } catch (e: any) {
+        alert(e?.message || 'Failed to enable notifications.')
+      }
+    }
+
     const handleLogout = () => {
       dispatch(resetChat())
       dispatch(logout())
@@ -127,6 +178,7 @@ export const useMessagePage = () => {
       handleNewConversation,
       handleSend,
       handleLogout,
+      handleEnableNotifications,
     }
     
 }

@@ -2,11 +2,8 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
-// Server routes proxied to the local Fastify server. They must be excluded
-// from the service worker's SPA navigation fallback so API paths never get
-// answered with index.html.
+// Server routes proxied to the local Fastify server.
 const apiRoutes = ['/auth', '/users', '/conversations', '/health']
-const apiRoutePattern = new RegExp(`^(${apiRoutes.join('|')})(/|$)`)
 
 // https://vite.dev/config/
 export default defineConfig({
@@ -17,6 +14,9 @@ export default defineConfig({
   plugins: [
     react(),
     VitePWA({
+      strategies: 'injectManifest',
+      srcDir: 'src',
+      filename: 'sw.ts',
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
@@ -67,16 +67,9 @@ export default defineConfig({
           },
         ],
       },
-      workbox: {
+      injectManifest: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2}'],
-        // Screenshots are install-dialog artwork, not app shell: keep them
-        // out of the offline precache.
         globIgnores: ['screenshot/**'],
-        navigateFallback: '/index.html',
-        navigateFallbackDenylist: [apiRoutePattern],
-        cleanupOutdatedCaches: true,
-        clientsClaim: true,
-        skipWaiting: true,
       },
     }),
   ],

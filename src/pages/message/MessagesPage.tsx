@@ -9,7 +9,7 @@ import {
   IonToast,
   IonToolbar,
 } from '@ionic/react'
-import { logOutOutline, refreshOutline } from 'ionicons/icons'
+import { logOutOutline, notificationsOutline, refreshOutline } from 'ionicons/icons'
 import { ChatPanel } from '../../components/chat_panel/ChatPanel'
 import { ConversationList } from '../../components/conversation_list/ConversationList'
 import { NewConversationSheet } from '../../components/new_conversation_sheet/NewConversationSheet'
@@ -44,6 +44,7 @@ export function MessagesPage() {
     handleNewConversation,
     handleSend,
     handleLogout,
+    handleEnableNotifications,
   } = useMessagePage()
   return (
     <IonPage>
@@ -51,6 +52,14 @@ export function MessagesPage() {
         <IonToolbar>
           <IonTitle>Messages</IonTitle>
           <IonButtons slot="end">
+            <IonButton
+              fill="clear"
+              className="refresh-button"
+              aria-label="Enable notifications"
+              onClick={() => void handleEnableNotifications()}
+            >
+              <IonIcon slot="icon-only" icon={notificationsOutline} />
+            </IonButton>
             <IonButton
               fill="clear"
               className="refresh-button"
