@@ -30,6 +30,7 @@ jobs:
       VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
       VITE_PUSHER_KEY: ${{ vars.VITE_PUSHER_KEY }}
       VITE_PUSHER_CLUSTER: ${{ vars.VITE_PUSHER_CLUSTER || 'ap1' }}
+      VITE_VAPID_PUBLIC_KEY: ${{ secrets.VITE_VAPID_PUBLIC_KEY }}
 
     steps:
       - name: Checkout
