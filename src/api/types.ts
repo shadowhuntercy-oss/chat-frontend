@@ -49,6 +49,11 @@ export interface MessageResponse {
   createdAt: string
 }
 
+export interface MarkReadResponse {
+  conversationId: string
+  unread: number
+}
+
 /** Payload published by the serverless API on a user's Pusher channel. */
 export interface RealtimeMessagePayload {
   conversationId: string

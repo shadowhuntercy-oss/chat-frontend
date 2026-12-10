@@ -12,6 +12,7 @@ import {
   loadConversations,
   loadMessages,
   loadUsers,
+  markConversationRead,
   resetChat,
   selectActiveConversation,
   selectActiveConversationId,
@@ -19,6 +20,7 @@ import {
   selectConversations,
   selectConversationsStatus,
   selectMessages,
+  selectMessagesLoaded,
   selectMessagesStatus,
   selectConversation,
   sendMessage,
@@ -35,6 +37,7 @@ export const useMessagePage = () => {
     const activeId = useAppSelector(selectActiveConversationId)
     const activeConversation = useAppSelector(selectActiveConversation)
     const messages = useAppSelector(selectMessages)
+    const messagesLoaded = useAppSelector(selectMessagesLoaded)
     const conversationsStatus = useAppSelector(selectConversationsStatus)
     const messagesStatus = useAppSelector(selectMessagesStatus)
     const chatError = useAppSelector(selectChatError)
@@ -53,6 +56,19 @@ export const useMessagePage = () => {
         void dispatch(loadConversations())
       }
     }, [currentUserId, dispatch])
+
+    const lastMessageAt =
+      messages.length > 0 ? messages[messages.length - 1].timestamp : undefined
+
+    useEffect(() => {
+      if (!activeId || !messagesLoaded) return
+      // The server advances a per-user read watermark atomically and keeps
+      // anything newer than this timestamp unread, including a message that
+      // arrives while this request is in flight.
+      void dispatch(
+        markConversationRead({ conversationId: activeId, lastReadAt: lastMessageAt }),
+      )
+    }, [activeId, messagesLoaded, lastMessageAt, dispatch])
 
     useEffect(() => {
       if (!registeredName) return

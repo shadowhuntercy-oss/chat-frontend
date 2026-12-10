@@ -5,6 +5,7 @@ import {
   listConversationsForUser,
   listMessages,
   listUsers,
+  markConversationRead as markConversationReadApi,
   sendMessage as sendMessageApi,
 } from '../../api/endpoints'
 import { ApiError } from '../../api/http'
@@ -116,13 +117,13 @@ function mergeConversations(
 
     return {
       ...conversation,
-      // The API has no last-activity timestamp, so keep a newer local one.
       updatedAt:
         prior.updatedAt > conversation.updatedAt
           ? prior.updatedAt
           : conversation.updatedAt,
       lastMessageId: prior.lastMessageId,
-      // There is no mark-as-read endpoint; keep the open conversation clean.
+      // Mark-read is synced with the server by the message page; keep the
+      // open conversation clean while that request is in flight.
       unread: conversation.id === activeId ? 0 : conversation.unread,
     }
   })
@@ -272,6 +273,31 @@ export const sendMessage = createAsyncThunk<
       }
     } catch (error) {
       return rejectWithValue(errorMessage(error, 'Unable to send message.'))
+    }
+  },
+)
+
+export const markConversationRead = createAsyncThunk<
+  { conversationId: string; unread: number },
+  { conversationId: string; lastReadAt?: string },
+  { state: AuthSliceState & ChatSliceState; rejectValue: string }
+>(
+  'chat/markConversationRead',
+  async ({ conversationId, lastReadAt }, { getState, rejectWithValue }) => {
+    const token = getState().auth.token
+    if (!token) return rejectWithValue('Sign in to mark messages as read.')
+
+    try {
+      const response = await markConversationReadApi(
+        conversationId,
+        { lastReadAt },
+        token,
+      )
+      return { conversationId: response.conversationId, unread: response.unread }
+    } catch (error) {
+      return rejectWithValue(
+        errorMessage(error, 'Unable to mark messages as read.'),
+      )
     }
   },
 )
@@ -452,6 +478,26 @@ const chatSlice = createSlice({
         state.messagesError =
           action.payload ?? action.error.message ?? 'Unable to send message.'
       })
+      .addCase(markConversationRead.fulfilled, (state, action) => {
+        const conversation = state.conversations.find(
+          (item) => item.id === action.payload.conversationId,
+        )
+        if (!conversation) return
+
+        // A message arrived while this request was in flight. Its realtime
+        // handler already adjusted local unread, so do not overwrite that with
+        // a result computed before the message existed.
+        const readAt = action.meta.arg.lastReadAt
+        if (readAt && conversation.updatedAt > readAt) return
+
+        conversation.unread = action.payload.unread
+      })
+      .addCase(markConversationRead.rejected, (state, action) => {
+        state.messagesError =
+          action.payload ??
+          action.error.message ??
+          'Unable to mark messages as read.'
+      })
       .addCase(receiveRemoteMessage.fulfilled, (state, action) => {
         const conversation = state.conversations.find(
           (item) => item.id === action.payload.conversationId,
@@ -489,6 +535,10 @@ export function selectActiveConversationId(state: { chat: ChatState }) {
 
 export function selectMessages(state: { chat: ChatState }) {
   return state.chat.messages
+}
+
+export function selectMessagesLoaded(state: { chat: ChatState }) {
+  return state.chat.messagesLoaded
 }
 
 export function selectActiveConversation(state: { chat: ChatState }) {

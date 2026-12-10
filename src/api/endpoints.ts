@@ -2,6 +2,7 @@ import { apiRequest } from './http'
 import type {
   AuthResponse,
   ConversationResponse,
+  MarkReadResponse,
   MessageResponse,
   UserListResponse,
 } from './types'
@@ -15,6 +16,8 @@ export const API_ROUTES = {
   userConversations: (userId: string) => `/users/${encodeURIComponent(userId)}/conversations`,
   messages: (conversationId: string) =>
     `/conversations/${encodeURIComponent(conversationId)}/messages`,
+  read: (conversationId: string) =>
+    `/conversations/${encodeURIComponent(conversationId)}/read`,
 } as const
 
 export function health(token?: string | null) {
@@ -77,6 +80,18 @@ export function sendMessage(
 ) {
   return apiRequest<MessageResponse>(
     API_ROUTES.messages(conversationId),
+    { method: 'POST', body: JSON.stringify(body) },
+    token,
+  )
+}
+
+export function markConversationRead(
+  conversationId: string,
+  body: { lastReadAt?: string },
+  token?: string | null,
+) {
+  return apiRequest<MarkReadResponse>(
+    API_ROUTES.read(conversationId),
     { method: 'POST', body: JSON.stringify(body) },
     token,
   )
