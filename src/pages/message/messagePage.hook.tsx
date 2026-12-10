@@ -27,9 +27,20 @@ import {
   sendMessage,
 } from '../../store/slice/chatSlice'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
-import { subscribeToWebPush } from '../../push/webPush'
+import { getExistingPushSubscription, subscribeToWebPush } from '../../push/webPush'
 import { subscribePush } from '../../api/push'
 import './messages.css'
+
+function urlBase64ToUint8Array(base64String: string): Uint8Array {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4)
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/')
+  const rawData = atob(base64)
+  const outputArray = new Uint8Array(rawData.length)
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i)
+  }
+  return outputArray
+}
 
 export const useMessagePage = () => {
     const dispatch = useAppDispatch()
@@ -51,8 +62,22 @@ export const useMessagePage = () => {
     const [welcomeOpen, setWelcomeOpen] = useState(Boolean(registeredName))
     const [welcomeName] = useState(registeredName ?? '')
     const [newConversationOpen, setNewConversationOpen] = useState(false)
+    const [notificationSettingsOpen, setNotificationSettingsOpen] = useState(false)
+    const [notificationPermission, setNotificationPermission] = useState<NotificationPermission | 'unsupported'>('unsupported')
+    const [hasPushSubscription, setHasPushSubscription] = useState(false)
 
     const currentUserId = currentUser?.id ?? ''
+
+    const refreshNotificationState = async () => {
+      if (typeof Notification === 'undefined') {
+        setNotificationPermission('unsupported')
+        setHasPushSubscription(false)
+        return
+      }
+      setNotificationPermission(Notification.permission)
+      const sub = await getExistingPushSubscription().catch(() => null)
+      setHasPushSubscription(Boolean(sub))
+    }
 
     useRealtimeMessages(currentUser?.id ?? null)
 
@@ -79,6 +104,10 @@ export const useMessagePage = () => {
     }, [searchParams, currentUserId, activeId, messagesLoaded, dispatch, setSearchParams])
 
     useEffect(() => {
+      void refreshNotificationState()
+    }, [currentUserId])
+
+    useEffect(() => {
       if (!currentUserId || !token) return
       if (typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) return
 
@@ -89,12 +118,11 @@ export const useMessagePage = () => {
 
           const permission = Notification.permission
           if (permission === 'denied') {
-            // Cannot prompt; user must enable in browser settings. Do not spam alerts.
+            void refreshNotificationState()
             return
           }
 
           if (permission === 'granted') {
-            // Ensure subscription exists and is registered server-side
             const registration = await navigator.serviceWorker.ready
             let sub = await registration.pushManager.getSubscription()
             if (!sub) {
@@ -114,10 +142,10 @@ export const useMessagePage = () => {
               },
               token
             )
+            await refreshNotificationState()
             return
           }
 
-          // permission === 'default': ask every visit (prompt)
           const sub = await subscribeToWebPush(vapidPublicKey)
           const json = sub.toJSON()
           if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return
@@ -129,8 +157,9 @@ export const useMessagePage = () => {
             },
             token
           )
+          await refreshNotificationState()
         } catch {
-          // ignore errors on auto-open
+          await refreshNotificationState()
         }
       })()
     }, [currentUserId, token])
@@ -204,8 +233,10 @@ export const useMessagePage = () => {
           },
           token
         )
+        await refreshNotificationState()
         alert('Notifications enabled.')
       } catch (e: any) {
+        await refreshNotificationState()
         alert(e?.message || 'Failed to enable notifications.')
       }
     }
@@ -236,6 +267,11 @@ export const useMessagePage = () => {
       handleSend,
       handleLogout,
       handleEnableNotifications,
+      notificationSettingsOpen,
+      setNotificationSettingsOpen,
+      notificationPermission,
+      hasPushSubscription,
+      refreshNotificationState,
     }
     
 }

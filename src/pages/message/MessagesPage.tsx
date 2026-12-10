@@ -4,6 +4,10 @@ import {
   IonContent,
   IonHeader,
   IonIcon,
+  IonItem,
+  IonLabel,
+  IonList,
+  IonModal,
   IonPage,
   IonTitle,
   IonToast,
@@ -45,6 +49,11 @@ export function MessagesPage() {
     handleSend,
     handleLogout,
     handleEnableNotifications,
+    notificationSettingsOpen,
+    setNotificationSettingsOpen,
+    notificationPermission,
+    hasPushSubscription,
+    refreshNotificationState,
   } = useMessagePage()
   return (
     <IonPage>
@@ -55,8 +64,11 @@ export function MessagesPage() {
             <IonButton
               fill="clear"
               className="refresh-button"
-              aria-label="Enable notifications"
-              onClick={() => void handleEnableNotifications()}
+              aria-label="Notification settings"
+              onClick={() => {
+                refreshNotificationState()
+                setNotificationSettingsOpen(true)
+              }}
             >
               <IonIcon slot="icon-only" icon={notificationsOutline} />
             </IonButton>
@@ -109,6 +121,49 @@ export function MessagesPage() {
         isOpen={newConversationOpen}
         onDismiss={() => setNewConversationOpen(false)}
       />
+
+      <IonModal
+        isOpen={notificationSettingsOpen}
+        onDidDismiss={() => setNotificationSettingsOpen(false)}
+      >
+        <IonHeader>
+          <IonToolbar>
+            <IonTitle>Notifications</IonTitle>
+            <IonButtons slot="end">
+              <IonButton onClick={() => setNotificationSettingsOpen(false)}>Close</IonButton>
+            </IonButtons>
+          </IonToolbar>
+        </IonHeader>
+        <IonContent className="ion-padding">
+          <IonList>
+            <IonItem>
+              <IonLabel>
+                <h2>Permission</h2>
+                <p>{notificationPermission ?? 'unsupported'}</p>
+              </IonLabel>
+            </IonItem>
+            <IonItem>
+              <IonLabel>
+                <h2>Push subscription (this device)</h2>
+                <p>{hasPushSubscription ? 'Registered' : 'Not registered'}</p>
+              </IonLabel>
+            </IonItem>
+          </IonList>
+          <p style={{ marginTop: 12, opacity: 0.8 }}>
+            If permission is blocked, enable notifications in your browser/site settings, then come back here.
+          </p>
+          <IonButton
+            expand="block"
+            disabled={notificationPermission === 'denied' || notificationPermission === 'unsupported'}
+            onClick={async () => {
+              await handleEnableNotifications()
+              refreshNotificationState()
+            }}
+          >
+            {notificationPermission === 'granted' ? 'Re-sync subscription' : 'Enable notifications'}
+          </IonButton>
+        </IonContent>
+      </IonModal>
 
       <IonToast
         isOpen={Boolean(chatError)}
