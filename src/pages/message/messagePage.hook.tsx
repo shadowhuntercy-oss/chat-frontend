@@ -78,6 +78,32 @@ export const useMessagePage = () => {
       setSearchParams(next, { replace: true })
     }, [searchParams, currentUserId, activeId, messagesLoaded, dispatch, setSearchParams])
 
+    useEffect(() => {
+      if (!currentUserId || !token) return
+      if (typeof Notification === 'undefined') return
+      if (Notification.permission !== 'default') return
+      // Prompt on open if not set up (permission not yet decided)
+      void (async () => {
+        try {
+          const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY
+          if (!vapidPublicKey) return
+          const sub = await subscribeToWebPush(vapidPublicKey)
+          const json = sub.toJSON()
+          if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return
+          await subscribePush(
+            {
+              endpoint: json.endpoint,
+              expirationTime: json.expirationTime ?? null,
+              keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+            },
+            token
+          )
+        } catch {
+          // ignore prompt errors on auto-open
+        }
+      })()
+    }, [currentUserId, token])
+
     const lastMessageAt =
       messages.length > 0 ? messages[messages.length - 1].timestamp : undefined
 
