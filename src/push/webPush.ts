@@ -13,10 +13,17 @@ export async function subscribeToWebPush(vapidPublicKey: string): Promise<PushSu
   if (!('serviceWorker' in navigator)) {
     throw new Error('Service workers are not supported in this browser.')
   }
-  if (!('PushManager' in window)) {
-    throw new Error('Push is not supported in this browser.')
+  if (!('PushManager' in window) || typeof Notification === 'undefined') {
+    throw new Error('Push notifications are not supported in this browser.')
   }
-  const permission = await Notification.requestPermission()
+
+  let permission = Notification.permission
+  if (permission === 'denied') {
+    throw new Error('Notifications are blocked for this site. Enable them in your browser/site settings, then try again.')
+  }
+  if (permission !== 'granted') {
+    permission = await Notification.requestPermission()
+  }
   if (permission !== 'granted') {
     throw new Error('Notification permission was not granted.')
   }
