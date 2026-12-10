@@ -80,13 +80,44 @@ export const useMessagePage = () => {
 
     useEffect(() => {
       if (!currentUserId || !token) return
-      if (typeof Notification === 'undefined') return
-      if (Notification.permission !== 'default') return
-      // Prompt on open if not set up (permission not yet decided)
+      if (typeof Notification === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) return
+
       void (async () => {
         try {
           const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY
           if (!vapidPublicKey) return
+
+          const permission = Notification.permission
+          if (permission === 'denied') {
+            // Cannot prompt; user must enable in browser settings. Do not spam alerts.
+            return
+          }
+
+          if (permission === 'granted') {
+            // Ensure subscription exists and is registered server-side
+            const registration = await navigator.serviceWorker.ready
+            let sub = await registration.pushManager.getSubscription()
+            if (!sub) {
+              const appKey = urlBase64ToUint8Array(vapidPublicKey).buffer as ArrayBuffer
+              sub = await registration.pushManager.subscribe({
+                userVisibleOnly: true,
+                applicationServerKey: appKey,
+              })
+            }
+            const json = sub.toJSON()
+            if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return
+            await subscribePush(
+              {
+                endpoint: json.endpoint,
+                expirationTime: json.expirationTime ?? null,
+                keys: { p256dh: json.keys.p256dh, auth: json.keys.auth },
+              },
+              token
+            )
+            return
+          }
+
+          // permission === 'default': ask every visit (prompt)
           const sub = await subscribeToWebPush(vapidPublicKey)
           const json = sub.toJSON()
           if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return
@@ -99,7 +130,7 @@ export const useMessagePage = () => {
             token
           )
         } catch {
-          // ignore prompt errors on auto-open
+          // ignore errors on auto-open
         }
       })()
     }, [currentUserId, token])
