@@ -5,6 +5,15 @@ import badgeUrl from './assets/badge.png?no-inline'
 
 declare const self: ServiceWorkerGlobalScope
 
+// With `injectManifest`, `registerType: "autoUpdate"` does not inject
+// skipWaiting/clientsClaim for us (it only does for generateSW). Without this,
+// an installed PWA can keep an old waiting worker active and continue using the
+// old notification badge (the previous opaque icon rendered as a white square).
+self.skipWaiting()
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim())
+})
+
 cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 
