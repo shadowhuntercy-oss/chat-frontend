@@ -75,7 +75,6 @@ export default defineConfig({
   ],
   build: {
     chunkSizeWarningLimit: 1600,
-    sourcemap: true,
     rolldownOptions: {
       output: {
         codeSplitting: {
