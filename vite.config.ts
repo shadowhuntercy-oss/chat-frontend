@@ -73,6 +73,21 @@ export default defineConfig({
       },
     }),
   ],
+  build: {
+    chunkSizeWarningLimit: 1600,
+    sourcemap: true,
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: 'react-vendor', test: /[\\/]node_modules[\\/](react|react-dom|react-router|react-router-dom|scheduler)[\\/]/ },
+            { name: 'ionic-vendor', test: /[\\/]node_modules[\\/]@ionic[\\/]/ },
+            { name: 'pusher-vendor', test: /[\\/]node_modules[\\/]pusher-js[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
   server: {
     // Local serverless Fastify server (see ../serverless). Avoids browser CORS.
     proxy: Object.fromEntries(
