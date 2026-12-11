@@ -5,6 +5,17 @@ import badgeUrl from './assets/badge.png?no-inline'
 
 declare const self: ServiceWorkerGlobalScope
 
+// `registerType: 'autoUpdate'` only adds these for the `generateSW` strategy.
+// With `injectManifest` we must opt in ourselves; otherwise a new worker can
+// stay in "waiting" on an installed Android PWA and keep showing notifications
+// with the old options (e.g. the opaque old badge icon).
+self.addEventListener('install', () => {
+  self.skipWaiting()
+})
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim())
+})
+
 cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 
