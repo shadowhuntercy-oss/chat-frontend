@@ -27,7 +27,7 @@ self.addEventListener('push', (event: PushEvent) => {
       {
         body,
         icon: '/pwa-192x192.png',
-        badge: '/pwa-192x192.png',
+        badge: '/apple-touch-icon.png',
         tag: conversationId ? `chat-${conversationId}` : 'chat',
         data: { url, conversationId },
         vibrate: [200, 100, 200],
