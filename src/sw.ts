@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 
 import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching'
+import badgeUrl from './assets/badge.png?no-inline'
 
 declare const self: ServiceWorkerGlobalScope
 
@@ -27,7 +28,7 @@ self.addEventListener('push', (event: PushEvent) => {
       {
         body,
         icon: '/pwa-192x192.png',
-        badge: '/apple-touch-icon.png',
+        badge: badgeUrl,
         tag: conversationId ? `chat-${conversationId}` : 'chat',
         data: { url, conversationId },
         vibrate: [200, 100, 200],
