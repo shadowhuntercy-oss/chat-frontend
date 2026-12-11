@@ -22,12 +22,17 @@ self.addEventListener('push', (event: PushEvent) => {
   const conversationId = typeof data?.conversationId === 'string' ? data.conversationId : undefined
 
   event.waitUntil(
-    self.registration.showNotification(title, {
-      body,
-      icon: '/pwa-192x192.png',
-      badge: '/pwa-192x192.png',
-      data: { url, conversationId },
-    })
+    self.registration.showNotification(
+      title,
+      {
+        body,
+        icon: '/pwa-192x192.png',
+        badge: '/pwa-192x192.png',
+        tag: conversationId ? `chat-${conversationId}` : 'chat',
+        data: { url, conversationId },
+        vibrate: [200, 100, 200],
+      } as NotificationOptions & { vibrate?: number[] },
+    )
   )
 })
 
