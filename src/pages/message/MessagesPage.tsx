@@ -55,6 +55,8 @@ export function MessagesPage() {
     hasPushSubscription,
     refreshNotificationState,
   } = useMessagePage()
+
+
   return (
     <IonPage>
       <IonHeader className="app-header">

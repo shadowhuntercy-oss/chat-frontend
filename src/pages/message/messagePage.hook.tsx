@@ -96,6 +96,8 @@ export const useMessagePage = () => {
         setSearchParams(next, { replace: true })
         return
       }
+      // Push history so device/back returns to list instead of exiting
+      window.history.pushState({ chat: true }, '')
       dispatch(selectConversation(conversationId))
       void dispatch(loadMessages(conversationId))
       const next = new URLSearchParams(searchParams)
@@ -189,13 +191,30 @@ export const useMessagePage = () => {
     }, [chatError, dispatch])
 
     const handleSelect = (conversationId: string) => {
+      if (activeId !== conversationId) {
+        window.history.pushState({ chat: true }, '')
+      }
       dispatch(selectConversation(conversationId))
       void dispatch(loadMessages(conversationId))
     }
 
     const handleBack = () => {
+      if (window.history.state?.chat) {
+        window.history.back()
+        return
+      }
       dispatch(selectConversation(null))
     }
+
+    useEffect(() => {
+      const onPopState = () => {
+        if (!window.history.state?.chat) {
+          dispatch(selectConversation(null))
+        }
+      }
+      window.addEventListener('popstate', onPopState)
+      return () => window.removeEventListener('popstate', onPopState)
+    }, [dispatch])
 
     const handleNewConversation = () => {
       void dispatch(loadUsers())
