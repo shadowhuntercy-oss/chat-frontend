@@ -12,14 +12,13 @@ import {
 import { addOutline } from 'ionicons/icons'
 import { Avatar } from '../avatar/Avatar'
 import { formatConversationTime } from '../../utils/format'
-import { selectConversationsStatus } from '../../store/slice/chatSlice'
-import { useAppSelector } from '../../store/hooks'
 import type { Conversation } from '../../store/types'
 import './conversation-list.css'
 
 interface ConversationListProps {
   conversations: Conversation[]
   activeId: string | null
+  loading: boolean
   onSelect: (conversationId: string) => void
   onNewConversation: () => void
 }
@@ -27,11 +26,11 @@ interface ConversationListProps {
 export function ConversationList({
   conversations,
   activeId,
+  loading,
   onSelect,
   onNewConversation,
 }: ConversationListProps) {
   const [query, setQuery] = useState('')
-  const conversationsStatus = useAppSelector(selectConversationsStatus)
 
   const filtered = useMemo(() => {
     const search = query.trim().toLowerCase()
@@ -81,7 +80,7 @@ export function ConversationList({
       />
 
       <div className="conversation-scroll">
-        {conversationsStatus === 'loading' && conversations.length === 0 ? (
+        {loading && conversations.length === 0 ? (
           <div className="list-loading" aria-label="Loading conversations">
             <IonSpinner name="crescent" />
             <span>Loading conversations…</span>

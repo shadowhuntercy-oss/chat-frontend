@@ -2,57 +2,176 @@
 
 import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching'
 import badgeUrl from './assets/badge.png?no-inline'
+import type { RealtimeMessagePayload } from './api/types'
+import { openChatDatabase } from './db/db'
+import { saveIncomingMessage } from './sync/localDb'
+import { loadSession, saveSession } from './sync/session'
+import { syncAll } from './sync/sync'
 
 declare const self: ServiceWorkerGlobalScope
 
 // With `injectManifest`, `registerType: "autoUpdate"` does not inject
-// skipWaiting/clientsClaim for us (it only does for generateSW). Without this,
-// an installed PWA can keep an old waiting worker active and continue using the
-// old notification badge (the previous opaque icon rendered as a white square).
+// skipWaiting/clientsClaim for us (it only does for generateSW). Without these,
+// an installed PWA keeps the old waiting worker active and serves a stale
+// precached bundle (including outdated sync/migration code) until every tab is
+// closed.
 self.skipWaiting()
-self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim())
-})
 
 cleanupOutdatedCaches()
 precacheAndRoute(self.__WB_MANIFEST)
 
+const BACKGROUND_SYNC_TAG = 'chat-sync'
+
+interface PushData {
+  title?: string
+  body?: string
+  url?: string
+  conversationId?: string
+  senderId?: string
+  senderName?: string
+  messageId?: string
+  content?: string
+  encrypted?: boolean
+  createdAt?: string
+}
+
+function parsePushData(event: PushEvent): PushData {
+  try {
+    return event.data ? (event.data.json() as PushData) : {}
+  } catch {
+    return {}
+  }
+}
+
+/**
+ * Open the shared IndexedDB database (running any pending schema migrations)
+ * and pull the user's conversations. Called while the SW activates and from
+ * Background Sync, so the local database is ready before the UI opens.
+ */
+async function runBackgroundSync(): Promise<void> {
+  await openChatDatabase()
+  const session = await loadSession()
+  if (!session) return
+  await syncAll(session)
+}
+
+/** Store a message delivered by push so it is available before the next sync. */
+async function storePushedMessage(data: PushData): Promise<void> {
+  if (
+    !data.conversationId ||
+    !data.senderId ||
+    !data.messageId ||
+    typeof data.content !== 'string' ||
+    !data.createdAt
+  ) {
+    return
+  }
+
+  const session = await loadSession()
+  if (!session) return
+
+  const payload: RealtimeMessagePayload = {
+    conversationId: data.conversationId,
+    messageId: data.messageId,
+    senderId: data.senderId,
+    senderName: data.senderName,
+    content: data.content,
+    encrypted: data.encrypted,
+    createdAt: data.createdAt,
+  }
+  await saveIncomingMessage(payload, session.userId, null, session.token)
+}
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    (async () => {
+      // Take over open tabs so they use this bundle instead of the old worker's
+      // precached assets.
+      await self.clients.claim()
+      // Dexie runs the schema migrations the first time it is opened in the SW.
+      await openChatDatabase()
+      await runBackgroundSync()
+    })().catch((error) => {
+      console.warn('[sw] initial sync failed', error)
+    }),
+  )
+})
+
+self.addEventListener('sync', (event) => {
+  // `SyncEvent` is not in every TypeScript lib version, so narrow it locally.
+  const syncEvent = event as Event & {
+    tag?: string
+    waitUntil(promise: Promise<unknown>): void
+  }
+  if (syncEvent.tag !== BACKGROUND_SYNC_TAG) return
+  syncEvent.waitUntil(
+    runBackgroundSync().catch((error) => {
+      console.warn('[sw] background sync failed', error)
+    }),
+  )
+})
+
+self.addEventListener('message', (event) => {
+  const data = event.data as
+    | { type?: string; session?: { userId?: string; token?: string } }
+    | undefined
+
+  if (data?.type === 'chat-session' && data.session?.userId && data.session.token) {
+    event.waitUntil(
+      saveSession({ userId: data.session.userId, token: data.session.token }),
+    )
+  }
+
+  if (data?.type === 'chat-sync') {
+    event.waitUntil(
+      runBackgroundSync().catch((error) => {
+        console.warn('[sw] requested sync failed', error)
+      }),
+    )
+  }
+})
+
 self.addEventListener('push', (event: PushEvent) => {
-  const data = (() => {
-    try {
-      return event.data ? (event.data.json() as any) : {}
-    } catch {
-      return {}
-    }
-  })()
+  const data = parsePushData(event)
 
   const title = typeof data?.title === 'string' ? data.title : 'New message'
-  const body = typeof data?.body === 'string' ? data.body : 'You have a new message'
+  const body =
+    typeof data?.body === 'string' ? data.body : 'You have a new message'
   const url = typeof data?.url === 'string' ? data.url : '/messages'
-  const conversationId = typeof data?.conversationId === 'string' ? data.conversationId : undefined
+  const conversationId =
+    typeof data?.conversationId === 'string' ? data.conversationId : undefined
 
   event.waitUntil(
-    self.registration.showNotification(
-      title,
-      {
+    (async () => {
+      try {
+        await storePushedMessage(data)
+      } catch (error) {
+        console.warn('[sw] failed to store pushed message', error)
+      }
+
+      await self.registration.showNotification(title, {
         body,
         icon: '/pwa-192x192.png',
         badge: badgeUrl,
         tag: conversationId ? `chat-${conversationId}` : 'chat',
         data: { url, conversationId },
         vibrate: [200, 100, 200],
-      } as NotificationOptions & { vibrate?: number[] },
-    )
+      } as NotificationOptions & { vibrate?: number[] })
+    })(),
   )
 })
 
 self.addEventListener('notificationclick', (event: NotificationEvent) => {
   event.notification.close()
-  const url = (event.notification.data as { url?: string } | undefined)?.url ?? '/messages'
+  const url =
+    (event.notification.data as { url?: string } | undefined)?.url ?? '/messages'
 
   event.waitUntil(
     (async () => {
-      const allClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      const allClients = await self.clients.matchAll({
+        type: 'window',
+        includeUncontrolled: true,
+      })
       for (const client of allClients) {
         if ('focus' in client) {
           await client.focus()
@@ -69,6 +188,6 @@ self.addEventListener('notificationclick', (event: NotificationEvent) => {
       if (self.clients.openWindow) {
         await self.clients.openWindow(url)
       }
-    })()
+    })(),
   )
 })

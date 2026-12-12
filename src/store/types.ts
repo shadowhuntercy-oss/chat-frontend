@@ -4,6 +4,12 @@ export interface PublicUser {
   email: string
 }
 
+/**
+ * Local delivery state for optimistic messages. Server messages leave this
+ * undefined.
+ */
+export type MessageStatus = 'pending' | 'failed'
+
 export interface Message {
   id: string
   conversationId: string
@@ -11,6 +17,9 @@ export interface Message {
   senderName: string
   text: string
   timestamp: string
+  status?: MessageStatus
+  /** True when this message travelled as an E2EE envelope. */
+  encrypted?: boolean
 }
 
 export interface Conversation {

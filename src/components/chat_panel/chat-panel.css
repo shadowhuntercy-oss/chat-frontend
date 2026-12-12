@@ -91,6 +91,34 @@
   width: 8px;
 }
 
+.message-history {
+  display: flex;
+  justify-content: center;
+  padding-bottom: 4px;
+}
+
+.load-older {
+  --color: var(--app-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: none;
+}
+
+.bubble--pending {
+  opacity: 0.75;
+}
+
+.bubble--failed {
+  background: var(--bubble-theirs);
+  box-shadow: inset 0 0 0 1px #fecaca;
+  color: var(--app-text);
+}
+
+.bubble--failed .bubble-time {
+  color: #b91c1c;
+  opacity: 1;
+}
+
 .message-scroll::-webkit-scrollbar-thumb {
   border-radius: 99px;
   background: rgba(120, 130, 160, 0.25);

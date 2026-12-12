@@ -17,6 +17,17 @@ export interface UserSummary {
   username: string
   email: string
   createdAt: string
+  deviceKeys?: DevicePublicKey[]
+}
+
+export interface DevicePublicKey {
+  deviceId: string
+  /** ECDH P-256 public key encoded as a JWK JSON string. */
+  publicKey: string
+}
+
+export interface PublicKeysResponse {
+  keys: Record<string, DevicePublicKey[]>
 }
 
 export interface UserListResponse {
@@ -33,8 +44,10 @@ export interface ConversationResponse {
   participants: string[]
   participantNames: string[]
   lastMessage: string
+  lastMessageId?: string
   unreadMessage?: Record<string, number>
   createdAt: string
+  updatedAt?: string
 }
 
 export interface MessageResponse {
@@ -46,7 +59,16 @@ export interface MessageResponse {
   senderId?: string
   sender?: string
   content: string
+  /** True when `content` is a client-side encrypted envelope. */
+  encrypted?: boolean
   createdAt: string
+}
+
+export interface MessagePageResponse {
+  /** Newest-first page. */
+  messages: MessageResponse[]
+  /** Opaque cursor for the next (older) page, or null when exhausted. */
+  nextCursor: string | null
 }
 
 export interface MarkReadResponse {
@@ -59,7 +81,11 @@ export interface RealtimeMessagePayload {
   conversationId: string
   messageId: string
   senderId: string
+  /** Included by push notifications; realtime payloads can omit it. */
+  senderName?: string
   content: string
+  /** True when `content` is a client-side encrypted envelope. */
+  encrypted?: boolean
   createdAt: string
 }
 

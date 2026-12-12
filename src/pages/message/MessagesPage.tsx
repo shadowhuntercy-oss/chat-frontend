@@ -22,7 +22,6 @@ import {
 } from '../../store/slice/authSlice'
 import {
   clearChatError,
-  loadConversations,
 } from '../../store/slice/chatSlice'
 import './messages.css'
 import { useMessagePage } from './messagePage.hook'
@@ -37,6 +36,10 @@ export function MessagesPage() {
     messages,
     messagesStatus,
     chatError,
+    syncError,
+    online,
+    syncing,
+    syncNow,
     currentUserId,
     setNewConversationOpen,
     newConversationOpen,
@@ -54,14 +57,33 @@ export function MessagesPage() {
     notificationPermission,
     hasPushSubscription,
     refreshNotificationState,
+    hasMoreMessages,
+    handleLoadOlder,
   } = useMessagePage()
 
+  const syncLabel = !online
+    ? 'offline'
+    : syncing
+      ? 'syncing…'
+      : syncError
+        ? 'sync failed'
+        : null
 
   return (
     <IonPage>
       <IonHeader className="app-header">
         <IonToolbar>
-          <IonTitle>Messages</IonTitle>
+          <IonTitle>
+            Messages
+            {syncLabel && (
+              <span
+                className={online ? 'sync-indicator' : 'sync-indicator is-offline'}
+                title={syncError ?? undefined}
+              >
+                {syncLabel}
+              </span>
+            )}
+          </IonTitle>
           <IonButtons slot="end">
             <IonButton
               fill="clear"
@@ -77,9 +99,9 @@ export function MessagesPage() {
             <IonButton
               fill="clear"
               className="refresh-button"
-              aria-label="Refresh conversations"
-              disabled={conversationsStatus === 'loading'}
-              onClick={() => void dispatch(loadConversations())}
+              aria-label="Sync messages"
+              disabled={syncing}
+              onClick={() => void syncNow()}
             >
               <IonIcon slot="icon-only" icon={refreshOutline} />
             </IonButton>
@@ -104,6 +126,7 @@ export function MessagesPage() {
           <ConversationList
             conversations={conversations}
             activeId={activeId}
+            loading={conversationsStatus === 'loading'}
             onSelect={handleSelect}
             onNewConversation={handleNewConversation}
           />
@@ -113,6 +136,8 @@ export function MessagesPage() {
             messages={messages}
             currentUserId={currentUserId}
             loading={messagesStatus === 'loading'}
+            hasMoreMessages={hasMoreMessages}
+            onLoadOlder={handleLoadOlder}
             onBack={handleBack}
             onSend={handleSend}
           />

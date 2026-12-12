@@ -19,6 +19,8 @@ interface ChatPanelProps {
   messages: Message[]
   currentUserId: string
   loading: boolean
+  hasMoreMessages: boolean
+  onLoadOlder: () => void
   onBack: () => void
   onSend: (text: string) => Promise<void> | void
 }
@@ -28,20 +30,54 @@ export function ChatPanel({
   messages,
   currentUserId,
   loading,
+  hasMoreMessages,
+  onLoadOlder,
   onBack,
   onSend,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const lastMessageIdRef = useRef<string | undefined>(undefined)
+  const conversationIdRef = useRef<string | undefined>(undefined)
+  const preserveScrollRef = useRef(false)
+  const previousScrollHeightRef = useRef(0)
 
   const conversationId = conversation?.id
 
   useEffect(() => {
     const element = scrollRef.current
     if (!element) return
-    element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
-  }, [conversationId, messages.length, loading])
+
+    if (conversationIdRef.current !== conversationId) {
+      conversationIdRef.current = conversationId
+      lastMessageIdRef.current = messages[messages.length - 1]?.id
+      element.scrollTo({ top: element.scrollHeight })
+      return
+    }
+
+    if (preserveScrollRef.current) {
+      preserveScrollRef.current = false
+      const delta = element.scrollHeight - previousScrollHeightRef.current
+      if (delta > 0) element.scrollTop += delta
+      return
+    }
+
+    const lastMessageId = messages[messages.length - 1]?.id
+    if (lastMessageId !== lastMessageIdRef.current) {
+      lastMessageIdRef.current = lastMessageId
+      element.scrollTo({ top: element.scrollHeight, behavior: 'smooth' })
+    }
+  }, [conversationId, messages, loading])
+
+  const handleLoadOlder = () => {
+    const element = scrollRef.current
+    if (element) {
+      preserveScrollRef.current = true
+      previousScrollHeightRef.current = element.scrollHeight
+    }
+    onLoadOlder()
+  }
 
   if (!conversation) {
     return (
@@ -103,6 +139,18 @@ export function ChatPanel({
       </header>
 
       <div className="message-scroll" ref={scrollRef}>
+        {hasMoreMessages && (
+          <div className="message-history">
+            <IonButton
+              size="small"
+              fill="clear"
+              className="load-older"
+              onClick={handleLoadOlder}
+            >
+              Load older messages
+            </IonButton>
+          </div>
+        )}
         {loading && messages.length === 0 ? (
           <div className="messages-loading">
             <IonSpinner name="crescent" />
@@ -128,9 +176,19 @@ export function ChatPanel({
                   }
                 >
                   {!mine && <Avatar name={message.senderName} size={30} />}
-                  <div className="bubble">
+                  <div
+                    className={
+                      message.status
+                        ? `bubble bubble--${message.status}`
+                        : 'bubble'
+                    }
+                  >
                     <span className="bubble-text">{message.text}</span>
-                    <span className="bubble-time">{formatClock(message.timestamp)}</span>
+                    <span className="bubble-time">
+                      {formatClock(message.timestamp)}
+                      {message.status === 'pending' && ' · sending…'}
+                      {message.status === 'failed' && ' · not sent'}
+                    </span>
                   </div>
                 </div>
               </Fragment>

@@ -42,12 +42,25 @@ export async function apiRequest<T>(
   })
 
   const contentType = response.headers.get('content-type') ?? ''
-  const body = contentType.includes('application/json')
+  const isJson = contentType.includes('application/json')
+  const body = isJson
     ? await response.json().catch(() => null)
     : await response.text().catch(() => null)
 
   if (!response.ok) {
     throw new ApiError(messageFromBody(body, response.status), response.status, body)
+  }
+
+  // A 200 HTML/SPA fallback (wrong API base URL, proxy not running, or a
+  // static host swallowing the route) is not JSON. Surface that clearly instead
+  // of letting callers fail later with e.g. `(intermediate value).map is not a
+  // function`.
+  if (!isJson && typeof body === 'string' && /^\s*</.test(body)) {
+    throw new ApiError(
+      `The API returned HTML instead of JSON for ${path}. Check that the API server is running and that VITE_API_BASE_URL (or the dev/preview proxy) points to it.`,
+      response.status,
+      body.slice(0, 200),
+    )
   }
 
   return body as T

@@ -1,15 +1,14 @@
 import Pusher from 'pusher-js'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { PUSHER_CLUSTER, PUSHER_KEY } from '../api/config'
 import type {
   RealtimeConversationPayload,
   RealtimeMessagePayload,
 } from '../api/types'
 import {
-  receiveRemoteConversation,
-  receiveRemoteMessage,
-} from '../store/slice/chatSlice'
-import { useAppDispatch } from '../store/hooks'
+  saveIncomingMessage,
+  saveRemoteConversation,
+} from '../sync/localDb'
 
 const MESSAGE_EVENT = 'private-message'
 const CONVERSATION_EVENT = 'private-conversation'
@@ -27,8 +26,25 @@ function getClient(): Pusher {
   return client
 }
 
-export function useRealtimeMessages(userId: string | null) {
-  const dispatch = useAppDispatch()
+/**
+ * Realtime events are written to Dexie (not Redux) so the same live queries
+ * that render locally stored data also pick up messages arriving while the page is open.
+ */
+export function useRealtimeMessages(
+  userId: string | null,
+  activeConversationId: string | null,
+  token: string | null,
+) {
+  const activeIdRef = useRef(activeConversationId)
+  const tokenRef = useRef(token)
+
+  useEffect(() => {
+    activeIdRef.current = activeConversationId
+  }, [activeConversationId])
+
+  useEffect(() => {
+    tokenRef.current = token
+  }, [token])
 
   useEffect(() => {
     if (!userId) return
@@ -46,13 +62,26 @@ export function useRealtimeMessages(userId: string | null) {
     const pusher = getClient()
     const channel = pusher.subscribe(userId)
     const messageHandler = (payload: RealtimeMessagePayload) => {
-      dispatch(receiveRemoteMessage(payload))
+      void saveIncomingMessage(
+        payload,
+        userId,
+        activeIdRef.current,
+        tokenRef.current,
+      ).catch((error) =>
+        console.warn('[realtime] failed to store message', error),
+      )
     }
     const conversationHandler = (payload: RealtimeConversationPayload) => {
       // Ignore anything that is not explicitly for this user. The server only
       // publishes to participants, so this is a defensive guard.
       if (!payload.participants.includes(userId)) return
-      dispatch(receiveRemoteConversation(payload))
+      void saveRemoteConversation(
+        payload,
+        userId,
+        activeIdRef.current,
+      ).catch((error) =>
+        console.warn('[realtime] failed to store conversation', error),
+      )
     }
 
     channel.bind(MESSAGE_EVENT, messageHandler)
@@ -62,5 +91,5 @@ export function useRealtimeMessages(userId: string | null) {
       channel.unbind(CONVERSATION_EVENT, conversationHandler)
       pusher.unsubscribe(userId)
     }
-  }, [userId, dispatch])
+  }, [userId])
 }

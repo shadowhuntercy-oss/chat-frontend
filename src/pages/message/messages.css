@@ -13,6 +13,19 @@
   letter-spacing: -0.01em;
 }
 
+.sync-indicator {
+  margin-left: 8px;
+  color: var(--app-muted);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0;
+  text-transform: lowercase;
+}
+
+.sync-indicator.is-offline {
+  color: #b45309;
+}
+
 .refresh-button {
   --color: var(--app-muted);
   margin-right: 2px;
