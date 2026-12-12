@@ -42,6 +42,11 @@ export async function saveIncomingMessage(
   activeConversationId: string | null,
   token?: string | null,
 ): Promise<void> {
+  // Realtime and web push can deliver the same message (and a push can arrive
+  // after a sync already stored it). Never decrypt or rewrite an existing row:
+  // the first writer already stored the canonical copy.
+  if (await db.messages.get(payload.messageId)) return
+
   const resolved = await resolveMessageContent({
     content: payload.content,
     conversationId: payload.conversationId,
