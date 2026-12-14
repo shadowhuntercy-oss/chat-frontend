@@ -1,6 +1,7 @@
 import { getPublicKeys, registerDeviceKey } from '../api/endpoints'
-import type { DevicePublicKey } from '../api/types'
+import type { DevicePublicKey, MessageAttachment } from '../api/types'
 import { db } from '../db/db'
+
 import {
   isEncryptedEnvelope,
   parseEnvelope,
@@ -315,10 +316,18 @@ export async function encryptMessage(params: {
     }
   }
 
+  // A participant may not have opened the app yet, so they have no device key
+  // to wrap the message key for. Do not block the whole send: encrypt for every
+  // device that exists (the sender's own identity is always included above) and
+  // let keyless participants see the usual "could not be decrypted" placeholder.
+  // They will be able to read future messages once they register a key.
   if (missing.length > 0) {
-    throw new EncryptionError(
-      'Secure messaging is not set up for: ' + missing.join(', '),
+    console.warn(
+      '[e2ee] encrypting without device keys for: ' + missing.join(', '),
     )
+  }
+  if (recipients.length === 0) {
+    throw new EncryptionError('No device keys are available to encrypt to.')
   }
 
   const messageKey = await crypto.subtle.generateKey(
@@ -456,6 +465,8 @@ export async function decryptMessage(params: {
  * Turn server content into displayable text:
  * - legacy plaintext is returned unchanged;
  * - encrypted envelopes are decrypted for this device;
+ * - for image messages the envelope carries a JSON payload with the caption
+ *   and the attachment key;
  * - anything undecryptable becomes a placeholder instead of leaking the
  *   envelope JSON into the UI.
  */
@@ -465,7 +476,8 @@ export async function resolveMessageContent(params: {
   senderId: string
   currentUserId: string
   token?: string | null
-}): Promise<{ text: string; encrypted: boolean }> {
+  attachment?: MessageAttachment
+}): Promise<{ text: string; encrypted: boolean; attachmentKey?: string }> {
   if (!isEncryptedEnvelope(params.content)) {
     return { text: params.content, encrypted: false }
   }
@@ -473,6 +485,14 @@ export async function resolveMessageContent(params: {
     return { text: UNDECRYPTABLE_MESSAGE, encrypted: true }
   }
 
-  const text = await decryptMessage({ ...params, token: params.token })
-  return { text: text ?? UNDECRYPTABLE_MESSAGE, encrypted: true }
+  const decrypted = await decryptMessage({ ...params, token: params.token })
+  if (decrypted === null) {
+    return { text: UNDECRYPTABLE_MESSAGE, encrypted: true }
+  }
+
+  // Message was successfully decrypted; the text is now plain and does not
+  // carry local encryption (lenc:v1:). Mark as unencrypted so the UI can
+  // display it without requiring the passcode, and so saveMessagePage does
+  // not re-apply a local encryption wrapper.
+  return { text: decrypted, encrypted: false }
 }

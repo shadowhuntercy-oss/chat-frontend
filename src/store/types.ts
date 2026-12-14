@@ -1,3 +1,5 @@
+import type { MessageAttachment } from '../api/types'
+
 export interface PublicUser {
   id: string
   name: string
@@ -18,8 +20,21 @@ export interface Message {
   text: string
   timestamp: string
   status?: MessageStatus
-  /** True when this message travelled as an E2EE envelope. */
+  /**
+   * True when the text is protected on this device. Locally encrypted text is
+   * stored with a `lenc:v1:` prefix; older plaintext rows (including messages
+   * that arrived as E2EE envelopes before local protection existed) keep this
+   * flag without the prefix and are read as-is.
+   */
   encrypted?: boolean
+  /** Image stored in S3 and cached locally; the bytes are E2EE. */
+  attachment?: MessageAttachment
+  /**
+   * Raw AES-GCM key for the attachment bytes. It arrives inside the E2EE
+   * message envelope, is sealed at rest like text, and is never sent back to
+   * the server.
+   */
+  attachmentKey?: string
 }
 
 export interface Conversation {
@@ -33,6 +48,8 @@ export interface Conversation {
   unread: number
   createdAt: string
   updatedAt: string
+  /** True when `lastMessage` is encrypted at rest in the local database. */
+  encrypted?: boolean
 }
 
 export interface ActiveConversation {

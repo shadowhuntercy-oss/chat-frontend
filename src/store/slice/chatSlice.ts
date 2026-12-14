@@ -9,6 +9,12 @@ import {
 import { ApiError } from '../../api/http'
 import { mapConversation, mapMessage } from '../../chat/mappers'
 import { encryptMessage } from '../../crypto/e2ee'
+import { canWriteLocalText } from '../../crypto/localEncryption'
+import {
+  prepareImage,
+} from '../../attachments/attachmentCrypto'
+import { putAttachmentBlob, moveAttachmentBlob } from '../../attachments/blobCache'
+import { uploadAttachmentBytes } from '../../attachments/upload'
 import { db } from '../../db/db'
 import type { ChatState } from '../chatTypes'
 import type { Conversation, Message, PublicUser } from '../types'
@@ -58,8 +64,8 @@ export const loadUsers = createAsyncThunk<
 >('chat/loadUsers', async (_, { getState, rejectWithValue }) => {
   const token = getState().auth.token
   try {
-    const response = await listUsers(token)
-    return response.users.map((user) => ({
+    const users = await listUsers(token)
+    return users.map((user) => ({
       id: userIdFromPk(user.PK),
       name: user.username,
       email: user.email,
@@ -105,6 +111,9 @@ export const sendMessage = createAsyncThunk<
     const { currentUser, token } = getState().auth
     if (!currentUser || !token) {
       return rejectWithValue('Sign in to send messages.')
+    }
+    if (!(await canWriteLocalText())) {
+      return rejectWithValue('Unlock local messages before sending.')
     }
 
     try {
@@ -156,6 +165,128 @@ export const sendMessage = createAsyncThunk<
       return { conversationId, message }
     } catch (error) {
       return rejectWithValue(errorMessage(error, 'Unable to send message.'))
+    }
+  },
+)
+
+export const sendImage = createAsyncThunk<
+  { conversationId: string; message: Message },
+  { conversationId: string; file: File; caption?: string },
+  { state: AuthSliceState & ChatSliceState; rejectValue: string }
+>(
+  'chat/sendImage',
+  async ({ conversationId, file, caption }, { getState, rejectWithValue }) => {
+    const { currentUser, token } = getState().auth
+    if (!currentUser || !token) {
+      return rejectWithValue('Sign in to send images.')
+    }
+    if (!(await canWriteLocalText())) {
+      return rejectWithValue('Unlock local messages before sending.')
+    }
+
+    try {
+      const conversation = await getConversation(conversationId)
+      if (!conversation) {
+        return rejectWithValue(
+          'This conversation is not available yet. Sync and try again.',
+        )
+      }
+
+      const prepared = await prepareImage(file)
+      const text = caption?.trim() ?? ''
+      const localAttachmentId = createLocalMessageId()
+      const attachmentBase = {
+        key: '',
+        mimeType: prepared.mimeType,
+        size: prepared.bytes.byteLength,
+        width: prepared.width,
+        height: prepared.height,
+        encrypted: false,
+      }
+
+      // Keep the plaintext bytes locally so the image renders immediately
+      // and works offline, even while the message is still queued.
+      await putAttachmentBlob(localAttachmentId, prepared.bytes, prepared.mimeType)
+
+      const offline =
+        typeof navigator !== 'undefined' && navigator.onLine === false
+
+      if (!offline) {
+        try {
+          const key = await uploadAttachmentBytes({
+            conversationId,
+            token,
+            bytes: prepared.bytes,
+            mimeType: prepared.mimeType,
+          })
+          const attachment = { ...attachmentBase, key }
+          // Caption text goes through the normal E2EE flow; the attachment
+          // bytes themselves are plaintext on S3 (access-controlled by the API).
+          const content = await encryptMessage({
+            plaintext: text,
+            conversationId,
+            senderId: currentUser.id,
+            participantIds: Array.from(
+              new Set([...conversation.participants, currentUser.id]),
+            ),
+            token,
+          })
+          const response = await sendMessageApi(
+            conversationId,
+            { content, encrypted: true, attachment },
+            token,
+          )
+          const finalAttachment = response.attachment ?? attachment
+          const message: Message = {
+            ...mapMessage(response, conversation),
+            text,
+            attachment: finalAttachment,
+          }
+          await moveAttachmentBlob(localAttachmentId, finalAttachment.key)
+          await saveSentMessage(
+            message,
+            getState().chat.activeConversationId,
+          )
+          return { conversationId, message }
+        } catch (error) {
+          // A rejected upload (bad MIME, too large, not a participant) is not
+          // retryable. Anything else may be a network blip, so fall through and
+          // queue the image for the outbox.
+          if (
+            error instanceof ApiError &&
+            error.status >= 400 &&
+            error.status < 500
+          ) {
+            throw error
+          }
+          console.warn('[chat] image upload failed; queueing for retry', error)
+        }
+      }
+
+      // Offline: queue the image for later upload using the outbox.
+      // Store the attachment bytes in IndexedDB under the local ID so that
+      // flushOutbox can retrieve and upload them when the device comes back online.
+      await putAttachmentBlob(localAttachmentId, prepared.bytes, prepared.mimeType)
+
+      const message: Message = {
+        id: createLocalMessageId(),
+        conversationId,
+        senderId: currentUser.id,
+        senderName: currentUser.name,
+        text,
+        timestamp: new Date().toISOString(),
+        status: 'pending',
+        encrypted: true,
+        attachment: {
+          ...attachmentBase,
+          key: '',
+          localId: localAttachmentId,
+        },
+      }
+      await queueOutgoingMessage(message)
+      return { conversationId, message }
+    } catch (error) {
+      return rejectWithValue(errorMessage(error, 'Unable to send image.'))
     }
   },
 )
@@ -251,6 +382,13 @@ const chatSlice = createSlice({
       .addCase(sendMessage.rejected, (state, action) => {
         state.messagesError =
           action.payload ?? action.error.message ?? 'Unable to send message.'
+      })
+      .addCase(sendImage.pending, (state) => {
+        state.messagesError = null
+      })
+      .addCase(sendImage.rejected, (state, action) => {
+        state.messagesError =
+          action.payload ?? action.error.message ?? 'Unable to send image.'
       })
       .addCase(markConversationRead.rejected, (state, action) => {
         state.messagesError =

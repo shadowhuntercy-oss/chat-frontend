@@ -1,35 +1,91 @@
 import type { ConversationResponse, RealtimeMessagePayload } from '../api/types'
 import { mapConversation, senderNameFor } from '../chat/mappers'
 import { resolveMessageContent } from '../crypto/e2ee'
+import {
+  decryptStoredText,
+  isLocalEncryptionConfigured,
+  lockLocalEncryption,
+  sealStoredText,
+} from '../crypto/localEncryption'
 import { db } from '../db/db'
 import type { Conversation, Message } from '../store/types'
+
+/** Seal the preview and keep `encrypted` in sync with what was written. */
+async function sealConversation(
+  conversation: Conversation,
+  preview: string,
+  configured: boolean,
+): Promise<Conversation> {
+  const sealed = await sealStoredText(preview, configured)
+  return { ...conversation, lastMessage: sealed.text, encrypted: sealed.encrypted }
+}
+
+/**
+ * Seal the message text and, for image messages, the attachment key. Both are
+ * sensitive: without the key the cached S3 bytes are useless.
+ */
+async function sealMessage(
+  message: Message,
+  configured: boolean,
+): Promise<Message> {
+  const sealedText = await sealStoredText(message.text, configured)
+  const sealedKey = message.attachmentKey
+    ? await sealStoredText(message.attachmentKey, configured)
+    : null
+  return {
+    ...message,
+    ...sealedText,
+    ...(sealedKey ? { attachmentKey: sealedKey.text } : {}),
+  }
+}
 
 export async function upsertConversation(
   conversation: Conversation,
 ): Promise<void> {
-  await db.conversations.put(conversation)
+  const configured = await isLocalEncryptionConfigured()
+  await db.conversations.put(
+    await sealConversation(conversation, conversation.lastMessage, configured),
+  )
 }
 
 export async function saveMessagePage(messages: Message[]): Promise<void> {
   if (messages.length === 0) return
-  await db.messages.bulkPut(messages)
+  const configured = await isLocalEncryptionConfigured()
+  const stored = await Promise.all(
+    messages.map((message) => sealMessage(message, configured)),
+  )
+  await db.messages.bulkPut(stored)
 }
 
 export async function saveSentMessage(
   message: Message,
   activeConversationId: string | null,
 ): Promise<void> {
+  const configured = await isLocalEncryptionConfigured()
+  const sealedMessage = await sealMessage(message, configured)
+  const sealedPreview = await sealStoredText(message.text || '📷 Photo', configured)
+
   await db.transaction('rw', db.messages, db.conversations, async () => {
-    await db.messages.put(message)
+    await db.messages.put(sealedMessage)
     const conversation = await db.conversations.get(message.conversationId)
     if (!conversation) return
 
     const isNewest = conversation.updatedAt <= message.timestamp
+    if (!isNewest) {
+      await db.conversations.put({
+        ...conversation,
+        unread:
+          conversation.id === activeConversationId ? 0 : conversation.unread,
+      })
+      return
+    }
+
     await db.conversations.put({
       ...conversation,
-      lastMessage: isNewest ? message.text : conversation.lastMessage,
-      lastMessageId: isNewest ? message.id : conversation.lastMessageId,
-      updatedAt: isNewest ? message.timestamp : conversation.updatedAt,
+      lastMessage: sealedPreview.text,
+      encrypted: sealedPreview.encrypted,
+      lastMessageId: message.id,
+      updatedAt: message.timestamp,
       unread:
         conversation.id === activeConversationId ? 0 : conversation.unread,
     })
@@ -53,7 +109,17 @@ export async function saveIncomingMessage(
     senderId: payload.senderId,
     currentUserId,
     token,
+    attachment: payload.attachment,
   })
+  const configured = await isLocalEncryptionConfigured()
+  const sealedText = await sealStoredText(resolved.text, configured)
+  const sealedPreview = await sealStoredText(
+    resolved.text || (payload.attachment ? '📷 Photo' : ''),
+    configured,
+  )
+  const sealedKey = resolved.attachmentKey
+    ? await sealStoredText(resolved.attachmentKey, configured)
+    : null
 
   await db.transaction('rw', db.messages, db.conversations, async () => {
     const conversation = await db.conversations.get(payload.conversationId)
@@ -64,9 +130,11 @@ export async function saveIncomingMessage(
       senderId: payload.senderId,
       senderName:
         payload.senderName ?? senderNameFor(conversation, payload.senderId),
-      text: resolved.text,
       timestamp: payload.createdAt,
       ...(resolved.encrypted ? { encrypted: true } : {}),
+      ...(payload.attachment ? { attachment: payload.attachment } : {}),
+      ...(sealedKey ? { attachmentKey: sealedKey.text } : {}),
+      ...sealedText,
     }
     await db.messages.put(message)
 
@@ -78,11 +146,20 @@ export async function saveIncomingMessage(
     const shouldCount = !alreadyStored && !isActive && !isMine
     const isNewest = conversation.updatedAt <= message.timestamp
 
+    if (isNewest) {
+      await db.conversations.put({
+        ...conversation,
+        lastMessage: sealedPreview.text,
+        encrypted: sealedPreview.encrypted,
+        lastMessageId: message.id,
+        updatedAt: message.timestamp,
+        unread: shouldCount ? conversation.unread + 1 : conversation.unread,
+      })
+      return
+    }
+
     await db.conversations.put({
       ...conversation,
-      lastMessage: isNewest ? message.text : conversation.lastMessage,
-      lastMessageId: isNewest ? message.id : conversation.lastMessageId,
-      updatedAt: isNewest ? message.timestamp : conversation.updatedAt,
       unread: shouldCount ? conversation.unread + 1 : conversation.unread,
     })
   })
@@ -94,33 +171,41 @@ export async function saveRemoteConversation(
   activeConversationId: string | null = null,
 ): Promise<void> {
   const incoming = mapConversation(payload, currentUserId)
-  await db.transaction('rw', db.conversations, async () => {
-    const existing = await db.conversations.get(incoming.id)
-    if (!existing) {
-      await db.conversations.put({
-        ...incoming,
-        unread: incoming.id === activeConversationId ? 0 : incoming.unread,
-      })
-      return
-    }
+  const configured = await isLocalEncryptionConfigured()
+  const existing = await db.conversations.get(incoming.id)
 
-    const incomingIsNewer = incoming.updatedAt >= existing.updatedAt
+  if (!existing) {
+    const sealedPreview = await sealStoredText(incoming.lastMessage, configured)
     await db.conversations.put({
       ...incoming,
-      lastMessage: incomingIsNewer
-        ? incoming.lastMessage
-        : existing.lastMessage,
-      lastMessageId: incomingIsNewer
-        ? incoming.lastMessageId
-        : existing.lastMessageId,
-      updatedAt: incomingIsNewer ? incoming.updatedAt : existing.updatedAt,
-      unread:
-        incoming.id === activeConversationId
-          ? 0
-          : incomingIsNewer
-            ? incoming.unread
-            : existing.unread,
+      lastMessage: sealedPreview.text,
+      encrypted: sealedPreview.encrypted,
+      unread: incoming.id === activeConversationId ? 0 : incoming.unread,
     })
+    return
+  }
+
+  const incomingIsNewer = incoming.updatedAt >= existing.updatedAt
+  const existingPreview = await decryptStoredText(
+    existing.lastMessage,
+    existing.encrypted,
+  )
+  const preview = incomingIsNewer ? incoming.lastMessage : existingPreview
+  const sealedPreview = await sealStoredText(preview, configured)
+  await db.conversations.put({
+    ...incoming,
+    lastMessage: sealedPreview.text,
+    encrypted: sealedPreview.encrypted,
+    lastMessageId: incomingIsNewer
+      ? incoming.lastMessageId
+      : existing.lastMessageId,
+    updatedAt: incomingIsNewer ? incoming.updatedAt : existing.updatedAt,
+    unread:
+      incoming.id === activeConversationId
+        ? 0
+        : incomingIsNewer
+          ? incoming.unread
+          : existing.unread,
   })
 }
 
@@ -183,14 +268,54 @@ export async function loadReadWatermarks(): Promise<Map<string, string>> {
   return new Map(markers.map((marker) => [marker.conversationId, marker.readAt]))
 }
 
+/** Decrypt rows for display. Legacy plaintext rows are returned untouched. */
+export async function decodeMessages(messages: Message[]): Promise<Message[]> {
+  return Promise.all(
+    messages.map(async (message) => ({
+      ...message,
+      text: await decryptStoredText(message.text, message.encrypted),
+      ...(message.attachmentKey
+        ? {
+            attachmentKey: await decryptStoredText(
+              message.attachmentKey,
+              message.encrypted,
+            ),
+          }
+        : {}),
+    })),
+  )
+}
+
+/** Decrypt conversation previews for display. */
+export async function decodeConversations(
+  conversations: Conversation[],
+): Promise<Conversation[]> {
+  return Promise.all(
+    conversations.map(async (conversation) => ({
+      ...conversation,
+      lastMessage: await decryptStoredText(
+        conversation.lastMessage,
+        conversation.encrypted,
+      ),
+    })),
+  )
+}
+
 export async function clearLocalDb(): Promise<void> {
+  // Drop the in-memory local data key before deleting the wrapped config.
+  lockLocalEncryption()
   await db.transaction(
     'rw',
     db.conversations,
     db.messages,
+    db.blobs,
     db.meta,
     async () => {
-      await Promise.all([db.conversations.clear(), db.messages.clear()])
+      await Promise.all([
+        db.conversations.clear(),
+        db.messages.clear(),
+        db.blobs.clear(),
+      ])
       // Keep the device's E2EE identity across sign-out: losing the private key
       // would make every message encrypted to this device unreadable forever.
       const metaKeys = await db.meta.toCollection().primaryKeys()

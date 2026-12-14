@@ -19,12 +19,18 @@ import {
   selectChatError,
   selectConversation,
   sendMessage,
+  sendImage,
 } from '../../store/slice/chatSlice'
 import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import { getExistingPushSubscription, subscribeToWebPush } from '../../push/webPush'
 import { subscribePush } from '../../api/push'
+import { useLocalEncryption } from '../../crypto/useLocalEncryption'
 import { db } from '../../db/db'
-import { clearLocalDb } from '../../sync/localDb'
+import {
+  clearLocalDb,
+  decodeConversations,
+  decodeMessages,
+} from '../../sync/localDb'
 import { useChatSync } from '../../sync/useChatSync'
 import type { Conversation, Message } from '../../store/types'
 import './messages.css'
@@ -63,15 +69,30 @@ export const useMessagePage = () => {
   const [messageLimit, setMessageLimit] = useState(MESSAGE_PAGE_SIZE)
 
   const currentUserId = currentUser?.id ?? ''
+  const localEncryption = useLocalEncryption()
+  const localEncryptionReady =
+    !localEncryption.loading &&
+    (!localEncryption.configured || localEncryption.unlocked)
 
   // Conversations and messages come from IndexedDB. Live queries keep the UI in
-  // sync with the service worker, realtime events, and background sync.
+  // sync with the service worker, realtime events, and background sync. Rows
+  // written after protection was enabled are decrypted here; older plaintext
+  // rows pass through unchanged.
   const conversations = useLiveQuery(
     () =>
       currentUserId
-        ? db.conversations.orderBy('updatedAt').reverse().toArray()
+        ? db.conversations
+            .orderBy('updatedAt')
+            .reverse()
+            .toArray()
+            .then((rows) =>
+              rows.filter((conversation) =>
+                conversation.participants.includes(currentUserId),
+              ),
+            )
+            .then(decodeConversations)
         : [],
-    [currentUserId],
+    [currentUserId, localEncryption.configured, localEncryption.unlocked],
     [] as Conversation[],
   )
 
@@ -80,29 +101,42 @@ export const useMessagePage = () => {
   }, [activeId])
 
   const messages = useLiveQuery(
-    () =>
-      activeId
-        ? db.messages
-            .where('[conversationId+timestamp]')
-            .between(
-              [activeId, Dexie.minKey],
-              [activeId, Dexie.maxKey],
-            )
-            .reverse()
-            .limit(messageLimit)
-            .toArray()
-            .then((rows) => rows.reverse())
-        : [],
-    [activeId, messageLimit],
+    async () => {
+      if (!activeId) return []
+      // The database is shared by every account used in this browser profile.
+      // Only read messages from a conversation the signed-in user belongs to.
+      const conversation = await db.conversations.get(activeId)
+      if (!conversation?.participants.includes(currentUserId)) return []
+
+      const rows = await db.messages
+        .where('[conversationId+timestamp]')
+        .between(
+          [activeId, Dexie.minKey],
+          [activeId, Dexie.maxKey],
+        )
+        .reverse()
+        .limit(messageLimit)
+        .toArray()
+      return decodeMessages(rows.reverse())
+    },
+    [
+      activeId,
+      currentUserId,
+      messageLimit,
+      localEncryption.configured,
+      localEncryption.unlocked,
+    ],
     [] as Message[],
   )
 
   const totalMessages = useLiveQuery(
-    () =>
-      activeId
-        ? db.messages.where('conversationId').equals(activeId).count()
-        : 0,
-    [activeId],
+    async () => {
+      if (!activeId) return 0
+      const conversation = await db.conversations.get(activeId)
+      if (!conversation?.participants.includes(currentUserId)) return 0
+      return db.messages.where('conversationId').equals(activeId).count()
+    },
+    [activeId, currentUserId],
     0,
   )
 
@@ -115,6 +149,7 @@ export const useMessagePage = () => {
     userId: currentUserId,
     token,
     activeConversationId: activeId,
+    enabled: localEncryptionReady,
   })
 
   const refreshNotificationState = async () => {
@@ -278,6 +313,17 @@ export const useMessagePage = () => {
     ).unwrap()
   }
 
+  const handleSendImage = async (file: File, caption?: string) => {
+    if (!activeConversation) return
+    await dispatch(
+      sendImage({
+        conversationId: activeConversation.id,
+        file,
+        caption,
+      }),
+    ).unwrap()
+  }
+
   const handleEnableNotifications = async () => {
     try {
       const vapidPublicKey = import.meta.env.VITE_VAPID_PUBLIC_KEY
@@ -335,6 +381,9 @@ export const useMessagePage = () => {
     syncing,
     syncNow,
     currentUserId,
+    token,
+    localEncryption,
+    localEncryptionReady,
     setNewConversationOpen,
     newConversationOpen,
     welcomeOpen,
@@ -344,6 +393,7 @@ export const useMessagePage = () => {
     handleBack,
     handleNewConversation,
     handleSend,
+    handleSendImage,
     handleLogout,
     handleEnableNotifications,
     notificationSettingsOpen,

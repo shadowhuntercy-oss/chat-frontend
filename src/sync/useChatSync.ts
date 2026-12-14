@@ -8,6 +8,11 @@ interface UseChatSyncOptions {
   userId?: string | null
   token?: string | null
   activeConversationId?: string | null
+  /**
+   * False while local message protection is locked: there is no key in memory,
+   * so syncing would fail when it tried to write the pulled messages.
+   */
+  enabled?: boolean
 }
 
 async function registerBackgroundSync(): Promise<void> {
@@ -38,6 +43,7 @@ export function useChatSync({
   userId,
   token,
   activeConversationId,
+  enabled = true,
 }: UseChatSyncOptions) {
   const [online, setOnline] = useState(
     () => typeof navigator === 'undefined' || navigator.onLine,
@@ -51,7 +57,7 @@ export function useChatSync({
   }, [activeConversationId])
 
   const syncNow = useCallback(async () => {
-    if (!userId || !token) return
+    if (!userId || !token || !enabled) return
     if (typeof navigator !== 'undefined' && !navigator.onLine) return
 
     setSyncing(true)
@@ -68,7 +74,7 @@ export function useChatSync({
     } finally {
       setSyncing(false)
     }
-  }, [userId, token])
+  }, [userId, token, enabled])
 
   // Mirror the session into IndexedDB for the service worker.
   useEffect(() => {
@@ -88,13 +94,13 @@ export function useChatSync({
   }, [userId, token])
 
   useEffect(() => {
-    if (!userId || !token) return
+    if (!userId || !token || !enabled) return
 
     // Offline-first: render from Dexie. Only hydrate from the API when this
     // device has never completed a sync; later visits read local data and rely
     // on manual refresh / online reconnect / service-worker sync.
     void (async () => {
-      const lastSyncedAt = await readLastSyncedAt()
+      const lastSyncedAt = await readLastSyncedAt(userId)
       if (!lastSyncedAt) {
         await syncNow()
       }
@@ -118,7 +124,7 @@ export function useChatSync({
       window.removeEventListener('online', handleOnline)
       window.removeEventListener('offline', handleOffline)
     }
-  }, [userId, token, syncNow])
+  }, [userId, token, enabled, syncNow])
 
   return { online, syncing, syncError, syncNow }
 }

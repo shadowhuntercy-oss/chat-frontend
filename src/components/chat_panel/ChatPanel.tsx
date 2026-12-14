@@ -3,9 +3,11 @@ import { IonButton, IonIcon, IonSpinner, IonTextarea } from '@ionic/react'
 import {
   arrowBackOutline,
   chatbubblesOutline,
+  imageOutline,
   sendOutline,
 } from 'ionicons/icons'
 import { Avatar } from '../avatar/Avatar'
+import { MessageImage } from './MessageImage'
 import {
   formatClock,
   formatDayLabel,
@@ -18,26 +20,31 @@ interface ChatPanelProps {
   conversation?: Conversation
   messages: Message[]
   currentUserId: string
+  token: string | null
   loading: boolean
   hasMoreMessages: boolean
   onLoadOlder: () => void
   onBack: () => void
   onSend: (text: string) => Promise<void> | void
+  onSendImage: (file: File, caption?: string) => Promise<void> | void
 }
 
 export function ChatPanel({
   conversation,
   messages,
   currentUserId,
+  token,
   loading,
   hasMoreMessages,
   onLoadOlder,
   onBack,
   onSend,
+  onSendImage,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
   const lastMessageIdRef = useRef<string | undefined>(undefined)
   const conversationIdRef = useRef<string | undefined>(undefined)
   const preserveScrollRef = useRef(false)
@@ -103,6 +110,25 @@ export function ChatPanel({
     setSending(true)
     try {
       await onSend(text)
+      setDraft('')
+    } catch {
+      // The error is surfaced as a toast by the messages page.
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const handleImageSelected = async (
+    event: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = event.target.files?.[0]
+    // Reset immediately so picking the same file twice fires `change` again.
+    event.target.value = ''
+    if (!file || sending) return
+
+    setSending(true)
+    try {
+      await onSendImage(file, draft.trim())
       setDraft('')
     } catch {
       // The error is surfaced as a toast by the messages page.
@@ -180,10 +206,17 @@ export function ChatPanel({
                     className={
                       message.status
                         ? `bubble bubble--${message.status}`
-                        : 'bubble'
+                        : message.attachment
+                          ? 'bubble bubble--image'
+                          : 'bubble'
                     }
                   >
-                    <span className="bubble-text">{message.text}</span>
+                    {message.attachment && (
+                      <MessageImage message={message} token={token} />
+                    )}
+                    {message.text && (
+                      <span className="bubble-text">{message.text}</span>
+                    )}
                     <span className="bubble-time">
                       {formatClock(message.timestamp)}
                       {message.status === 'pending' && ' · sending…'}
@@ -198,6 +231,23 @@ export function ChatPanel({
       </div>
 
       <div className="composer">
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
+          className="composer-file-input"
+          aria-label="Choose an image"
+          onChange={(event) => void handleImageSelected(event)}
+        />
+        <IonButton
+          fill="clear"
+          className="attach-button"
+          aria-label="Send an image"
+          disabled={sending}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          <IonIcon slot="icon-only" icon={imageOutline} />
+        </IonButton>
         <IonTextarea
           className="composer-input"
           value={draft}

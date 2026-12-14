@@ -1,13 +1,16 @@
 import { apiRequest } from './http'
 import type {
+  AttachmentUploadResponse,
+  AttachmentUrlResponse,
   AuthResponse,
   ConversationResponse,
   DevicePublicKey,
   MarkReadResponse,
+  MessageAttachment,
   MessagePageResponse,
   MessageResponse,
   PublicKeysResponse,
-  UserListResponse,
+  UserSummary,
 } from './types'
 
 export const API_ROUTES = {
@@ -21,6 +24,10 @@ export const API_ROUTES = {
   userConversations: (userId: string) => `/users/${encodeURIComponent(userId)}/conversations`,
   messages: (conversationId: string) =>
     `/conversations/${encodeURIComponent(conversationId)}/messages`,
+  attachmentUpload: (conversationId: string) =>
+    `/conversations/${encodeURIComponent(conversationId)}/attachments`,
+  attachmentUrl: (conversationId: string, messageId: string) =>
+    `/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/attachment`,
   read: (conversationId: string) =>
     `/conversations/${encodeURIComponent(conversationId)}/read`,
 } as const
@@ -51,8 +58,26 @@ export function login(
   )
 }
 
-export function listUsers(token?: string | null) {
-  return apiRequest<UserListResponse>(`${API_ROUTES.users}?limit=100`, {}, token)
+type UsersPayload =
+  | UserSummary[]
+  | { users?: UserSummary[]; items?: UserSummary[] }
+
+export async function listUsers(
+  token?: string | null,
+): Promise<UserSummary[]> {
+  const response = await apiRequest<UsersPayload>(
+    `${API_ROUTES.users}?limit=100`,
+    {},
+    token,
+  )
+
+  if (Array.isArray(response)) return response
+  const users = response?.users ?? response?.items
+  if (Array.isArray(users)) return users
+
+  throw new Error(
+    'Unexpected users response from the server (expected an array).',
+  )
 }
 
 type ConversationsPayload =
@@ -121,12 +146,42 @@ export async function listMessagesPage(
 
 export function sendMessage(
   conversationId: string,
-  body: { content: string; encrypted?: boolean },
+  body: {
+    content: string
+    encrypted?: boolean
+    attachment?: MessageAttachment
+  },
   token?: string | null,
 ) {
   return apiRequest<MessageResponse>(
     API_ROUTES.messages(conversationId),
     { method: 'POST', body: JSON.stringify(body) },
+    token,
+  )
+}
+
+/** Get a short-lived presigned PUT URL for a new image attachment. */
+export function requestAttachmentUpload(
+  conversationId: string,
+  body: { mimeType: string; size: number },
+  token?: string | null,
+) {
+  return apiRequest<AttachmentUploadResponse>(
+    API_ROUTES.attachmentUpload(conversationId),
+    { method: 'POST', body: JSON.stringify(body) },
+    token,
+  )
+}
+
+/** Get a short-lived presigned GET URL for an existing message attachment. */
+export function getAttachmentUrl(
+  conversationId: string,
+  messageId: string,
+  token?: string | null,
+) {
+  return apiRequest<AttachmentUrlResponse>(
+    API_ROUTES.attachmentUrl(conversationId, messageId),
+    {},
     token,
   )
 }
@@ -144,11 +199,27 @@ export function registerDeviceKey(
 }
 
 /** Fetch participants' device public keys in bulk. Public key material only. */
-export function getPublicKeys(userIds: string[], token?: string | null) {
-  return apiRequest<PublicKeysResponse>(
+export async function getPublicKeys(
+  userIds: string[],
+  token?: string | null,
+): Promise<PublicKeysResponse> {
+  const response = await apiRequest<PublicKeysResponse | null>(
     API_ROUTES.publicKeys,
     { method: 'POST', body: JSON.stringify({ userIds }) },
     token,
+  )
+
+  if (
+    response &&
+    typeof response === 'object' &&
+    response.keys &&
+    typeof response.keys === 'object'
+  ) {
+    return response
+  }
+
+  throw new Error(
+    'Unexpected public keys response from the server (expected a key map).',
   )
 }
 

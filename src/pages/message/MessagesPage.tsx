@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import {
   IonButton,
   IonButtons,
@@ -13,9 +14,17 @@ import {
   IonToast,
   IonToolbar,
 } from '@ionic/react'
-import { logOutOutline, notificationsOutline, refreshOutline } from 'ionicons/icons'
+import {
+  lockClosedOutline,
+  logOutOutline,
+  notificationsOutline,
+  refreshOutline,
+  shieldCheckmarkOutline,
+  shieldOutline,
+} from 'ionicons/icons'
 import { ChatPanel } from '../../components/chat_panel/ChatPanel'
 import { ConversationList } from '../../components/conversation_list/ConversationList'
+import { LocalEncryptionModal } from '../../components/local_encryption/LocalEncryptionModal'
 import { NewConversationSheet } from '../../components/new_conversation_sheet/NewConversationSheet'
 import {
   clearAuthError,
@@ -41,6 +50,9 @@ export function MessagesPage() {
     syncing,
     syncNow,
     currentUserId,
+    token,
+    localEncryption,
+    localEncryptionReady,
     setNewConversationOpen,
     newConversationOpen,
     welcomeOpen,
@@ -50,6 +62,7 @@ export function MessagesPage() {
     handleBack,
     handleNewConversation,
     handleSend,
+    handleSendImage,
     handleLogout,
     handleEnableNotifications,
     notificationSettingsOpen,
@@ -60,6 +73,15 @@ export function MessagesPage() {
     hasMoreMessages,
     handleLoadOlder,
   } = useMessagePage()
+
+  const [localEncryptionOpen, setLocalEncryptionOpen] = useState(false)
+  const mustUnlockLocalData =
+    localEncryption.configured && !localEncryption.unlocked
+  const localEncryptionIcon = mustUnlockLocalData
+    ? lockClosedOutline
+    : localEncryption.configured
+      ? shieldCheckmarkOutline
+      : shieldOutline
 
   const syncLabel = !online
     ? 'offline'
@@ -88,6 +110,14 @@ export function MessagesPage() {
             <IonButton
               fill="clear"
               className="refresh-button"
+              aria-label="Local message protection"
+              onClick={() => setLocalEncryptionOpen(true)}
+            >
+              <IonIcon slot="icon-only" icon={localEncryptionIcon} />
+            </IonButton>
+            <IonButton
+              fill="clear"
+              className="refresh-button"
               aria-label="Notification settings"
               onClick={() => {
                 refreshNotificationState()
@@ -100,7 +130,7 @@ export function MessagesPage() {
               fill="clear"
               className="refresh-button"
               aria-label="Sync messages"
-              disabled={syncing}
+              disabled={syncing || !localEncryptionReady}
               onClick={() => void syncNow()}
             >
               <IonIcon slot="icon-only" icon={refreshOutline} />
@@ -135,11 +165,13 @@ export function MessagesPage() {
             conversation={activeConversation}
             messages={messages}
             currentUserId={currentUserId}
+            token={token}
             loading={messagesStatus === 'loading'}
             hasMoreMessages={hasMoreMessages}
             onLoadOlder={handleLoadOlder}
             onBack={handleBack}
             onSend={handleSend}
+            onSendImage={handleSendImage}
           />
         </div>
       </IonContent>
@@ -191,6 +223,18 @@ export function MessagesPage() {
           </IonButton>
         </IonContent>
       </IonModal>
+
+      <LocalEncryptionModal
+        isOpen={localEncryptionOpen || mustUnlockLocalData}
+        configured={localEncryption.configured}
+        unlocked={localEncryption.unlocked}
+        loading={localEncryption.loading}
+        onSetup={localEncryption.setup}
+        onUnlock={localEncryption.unlock}
+        onLock={localEncryption.lock}
+        onResetLocalData={localEncryption.resetLocalData}
+        onDismiss={() => setLocalEncryptionOpen(false)}
+      />
 
       <IonToast
         isOpen={Boolean(chatError)}

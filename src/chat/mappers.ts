@@ -63,5 +63,6 @@ export function mapMessage(
     text: response.content,
     timestamp: response.createdAt,
     ...(response.encrypted ? { encrypted: true } : {}),
+    ...(response.attachment ? { attachment: response.attachment } : {}),
   }
 }

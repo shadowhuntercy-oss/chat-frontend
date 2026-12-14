@@ -177,6 +177,51 @@
   white-space: pre-wrap;
 }
 
+.bubble--image {
+  padding: 5px 5px 6px;
+  overflow: hidden;
+}
+
+.bubble-image-link {
+  display: block;
+  line-height: 0;
+}
+
+.bubble-image {
+  display: block;
+  max-width: min(320px, 60vw);
+  max-height: 360px;
+  width: auto;
+  height: auto;
+  border-radius: 12px;
+  object-fit: cover;
+}
+
+.bubble-image + .bubble-text {
+  display: block;
+  padding: 8px 9px 0;
+}
+
+.bubble-image-placeholder {
+  display: grid;
+  place-items: center;
+  width: min(240px, 56vw);
+  min-height: 120px;
+  border-radius: 12px;
+  background: rgba(120, 130, 160, 0.12);
+  color: var(--app-muted);
+  font-size: 12px;
+}
+
+.bubble-image-placeholder--text {
+  display: block;
+  padding: 28px 14px;
+  border: 0;
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+}
+
 .bubble-time {
   display: block;
   margin-top: 3px;
@@ -233,6 +278,24 @@
   padding: 12px 18px calc(12px + env(safe-area-inset-bottom, 0px));
   border-top: 1px solid var(--app-line);
   background: var(--app-surface);
+}
+
+.composer-file-input {
+  display: none;
+}
+
+.attach-button {
+  width: 42px;
+  height: 46px;
+  flex-shrink: 0;
+  margin: 0;
+  --color: var(--app-muted);
+  --padding-start: 4px;
+  --padding-end: 4px;
+}
+
+.attach-button[disabled] {
+  opacity: 0.45;
 }
 
 .composer ion-textarea {

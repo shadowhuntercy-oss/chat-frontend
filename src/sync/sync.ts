@@ -6,6 +6,14 @@ import {
 import { iterateMessagePages } from '../api/messages'
 import { mapConversation, mapMessage } from '../chat/mappers'
 import { registerDeviceIdentity, resolveMessageContent } from '../crypto/e2ee'
+import {
+  canWriteLocalText,
+  decryptStoredText,
+  decryptStoredTextForWrite,
+  isLocalEncryptionConfigured,
+  LocalEncryptionLockedError,
+  sealStoredText,
+} from '../crypto/localEncryption'
 import { db } from '../db/db'
 import type { Conversation, Message } from '../store/types'
 import {
@@ -18,7 +26,12 @@ import { flushOutbox } from './outbox'
 import type { ChatSession } from './session'
 
 const PAGE_SIZE = 100
-const LAST_SYNCED_KEY = 'lastSyncedAt'
+const LAST_SYNCED_PREFIX = 'lastSyncedAt:'
+
+/** Sync metadata is per account; the local database is shared in a browser. */
+function lastSyncedKey(userId: string): string {
+  return `${LAST_SYNCED_PREFIX}${userId}`
+}
 
 export interface SyncOptions {
   activeConversationId?: string | null
@@ -34,6 +47,13 @@ export async function syncAll(
   session: ChatSession,
   options: SyncOptions = {},
 ): Promise<void> {
+  // Local protection needs the passcode-derived key in memory. There is no way
+  // to write new messages without it, so surface a clear error instead of
+  // failing halfway through a sync.
+  if (!(await canWriteLocalText())) {
+    throw new LocalEncryptionLockedError()
+  }
+
   // Publish this device's public key before pulling messages so other
   // participants can encrypt to it. Best effort: a transient failure must not
   // block the rest of the sync.
@@ -63,14 +83,18 @@ export async function syncAll(
     mapConversation(conversation, session.userId),
   )
 
-  await persistConversations(conversations, options.activeConversationId ?? null)
+  await persistConversations(
+    conversations,
+    options.activeConversationId ?? null,
+    session.userId,
+  )
 
   for (const conversation of conversations) {
     await syncConversation(conversation, session)
   }
 
   await db.meta.put({
-    key: LAST_SYNCED_KEY,
+    key: lastSyncedKey(session.userId),
     value: new Date().toISOString(),
   })
 }
@@ -94,13 +118,80 @@ async function flushReadWatermarks(session: ChatSession): Promise<void> {
 async function persistConversations(
   conversations: Conversation[],
   activeConversationId: string | null,
+  currentUserId: string,
 ): Promise<void> {
   const readWatermarks = await loadReadWatermarks()
+  const configured = await isLocalEncryptionConfigured()
+  const existingById = new Map(
+    (await db.conversations.toArray()).map((conversation) => [
+      conversation.id,
+      conversation,
+    ]),
+  )
+
+  // Do all decryption/encryption before opening the transaction; awaiting
+  // WebCrypto inside a Dexie transaction would let it commit prematurely.
+  const prepared: Conversation[] = []
+  for (const incoming of conversations) {
+    const existing = existingById.get(incoming.id)
+    const serverIsNewer =
+      !existing || incoming.updatedAt >= existing.updatedAt
+    const readAt = readWatermarks.get(incoming.id)
+    // Everything up to readAt was read locally, so a stale server counter
+    // must not resurrect the badge before the read reaches the server.
+    const locallyRead = Boolean(readAt && incoming.updatedAt <= readAt)
+    // Stored previews may be encrypted at rest; compare plaintext only.
+    const existingPreview = existing
+      ? await decryptStoredText(existing.lastMessage, existing.encrypted)
+      : ''
+    // The server only stores the E2EE envelope as `lastMessage`. Keep the
+    // plaintext preview we already decrypted when it refers to the same send.
+    const keepLocalPreview =
+      serverIsNewer &&
+      incoming.lastMessage === 'Encrypted message' &&
+      Boolean(existingPreview) &&
+      existingPreview !== 'Encrypted message' &&
+      messageIdOnly(existing?.lastMessageId) ===
+        messageIdOnly(incoming.lastMessageId)
+
+    const preview = keepLocalPreview
+      ? existingPreview
+      : serverIsNewer
+        ? incoming.lastMessage
+        : existingPreview
+    const sealedPreview = await sealStoredText(preview, configured)
+
+    prepared.push({
+      ...incoming,
+      lastMessage: sealedPreview.text,
+      encrypted: sealedPreview.encrypted,
+      lastMessageId: serverIsNewer
+        ? incoming.lastMessageId
+        : existing?.lastMessageId,
+      updatedAt: serverIsNewer
+        ? incoming.updatedAt
+        : (existing?.updatedAt ?? incoming.updatedAt),
+      unread:
+        incoming.id === activeConversationId || locallyRead
+          ? 0
+          : serverIsNewer
+            ? incoming.unread
+            : Math.max(existing?.unread ?? 0, incoming.unread),
+    })
+  }
 
   await db.transaction('rw', db.conversations, db.messages, async () => {
     const incomingIds = new Set(conversations.map((conversation) => conversation.id))
     const localIds = await db.conversations.toCollection().primaryKeys()
-    const removed = localIds.filter((id) => !incomingIds.has(id))
+    const removed = localIds.filter((id) => {
+      if (incomingIds.has(id)) return false
+      const existing = existingById.get(id)
+      // Drop conversations that disappeared from this user's server list. Keep
+      // rows for other accounts that share this browser profile, so switching
+      // accounts or using two tabs does not delete the other user's cache. The
+      // UI filters those rows out for the signed-in user.
+      return existing?.participants.includes(currentUserId) ?? true
+    })
 
     if (removed.length > 0) {
       await db.conversations.bulkDelete(removed)
@@ -113,43 +204,7 @@ async function persistConversations(
       }
     }
 
-    for (const incoming of conversations) {
-      const existing = await db.conversations.get(incoming.id)
-      const serverIsNewer =
-        !existing || incoming.updatedAt >= existing.updatedAt
-      const readAt = readWatermarks.get(incoming.id)
-      // Everything up to readAt was read locally, so a stale server counter
-      // must not resurrect the badge before the read reaches the server.
-      const locallyRead = Boolean(readAt && incoming.updatedAt <= readAt)
-      // The server only stores the E2EE envelope as `lastMessage`. Keep the
-      // plaintext preview we already decrypted when it refers to the same send.
-      const keepLocalPreview =
-        serverIsNewer &&
-        incoming.lastMessage === 'Encrypted message' &&
-        Boolean(existing?.lastMessage) &&
-        existing?.lastMessage !== 'Encrypted message' &&
-        messageIdOnly(existing?.lastMessageId) ===
-          messageIdOnly(incoming.lastMessageId)
-
-      await db.conversations.put({
-        ...incoming,
-        lastMessage: keepLocalPreview
-          ? existing!.lastMessage
-          : serverIsNewer
-            ? incoming.lastMessage
-            : existing.lastMessage,
-        lastMessageId: serverIsNewer
-          ? incoming.lastMessageId
-          : existing.lastMessageId,
-        updatedAt: serverIsNewer ? incoming.updatedAt : existing.updatedAt,
-        unread:
-          incoming.id === activeConversationId || locallyRead
-            ? 0
-            : serverIsNewer
-              ? incoming.unread
-              : Math.max(existing?.unread ?? 0, incoming.unread),
-      })
-    }
+    await db.conversations.bulkPut(prepared)
   })
 }
 
@@ -188,6 +243,7 @@ async function syncConversation(
         senderId: raw.senderId ?? raw.sender ?? '',
         currentUserId: session.userId,
         token: session.token,
+        attachment: raw.attachment,
       })
       decrypted.push({ ...mapMessage(raw, conversation), ...resolved })
     }
@@ -216,13 +272,19 @@ async function refreshConversationPreview(conversationId: string): Promise<void>
   const conversation = await db.conversations.get(conversationId)
   if (!conversation || conversation.updatedAt > newest.timestamp) return
 
+  const preview = await decryptStoredTextForWrite(newest.text, newest.encrypted)
+  const sealedPreview = await sealStoredText(
+    preview || (newest.attachment ? '📷 Photo' : ''),
+    await isLocalEncryptionConfigured(),
+  )
   await db.conversations.update(conversationId, {
-    lastMessage: newest.text,
+    lastMessage: sealedPreview.text,
+    encrypted: sealedPreview.encrypted,
     lastMessageId: newest.id,
   })
 }
 
-export async function readLastSyncedAt(): Promise<string | null> {
-  const entry = await db.meta.get(LAST_SYNCED_KEY)
+export async function readLastSyncedAt(userId: string): Promise<string | null> {
+  const entry = await db.meta.get(lastSyncedKey(userId))
   return typeof entry?.value === 'string' ? entry.value : null
 }

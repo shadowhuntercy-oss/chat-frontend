@@ -2,6 +2,16 @@ import { sendMessage as sendMessageApi } from '../api/endpoints'
 import { ApiError } from '../api/http'
 import { mapMessage } from '../chat/mappers'
 import { encryptMessage, EncryptionError } from '../crypto/e2ee'
+import {
+  decryptStoredTextForWrite,
+  isLocalEncryptionConfigured,
+  sealStoredText,
+} from '../crypto/localEncryption'
+import {
+  getAttachmentBlob,
+  moveAttachmentBlob,
+} from '../attachments/blobCache'
+import { uploadAttachmentBytes } from '../attachments/upload'
 import { db } from '../db/db'
 import type { Message } from '../store/types'
 import type { ChatSession } from './session'
@@ -16,13 +26,24 @@ export function createLocalMessageId(): string {
  * sync can flush it, and the conversation preview updates immediately.
  */
 export async function queueOutgoingMessage(message: Message): Promise<void> {
+  const configured = await isLocalEncryptionConfigured()
+  const sealedMessage = {
+    ...message,
+    ...(await sealStoredText(message.text, configured)),
+  }
+  const sealedPreview = await sealStoredText(
+    message.text || (message.attachment ? '📷 Photo' : ''),
+    configured,
+  )
+
   await db.transaction('rw', db.messages, db.conversations, async () => {
-    await db.messages.put({ ...message, status: 'pending' })
+    await db.messages.put({ ...sealedMessage, status: 'pending' })
     const conversation = await db.conversations.get(message.conversationId)
     if (!conversation) return
     await db.conversations.put({
       ...conversation,
-      lastMessage: message.text,
+      lastMessage: sealedPreview.text,
+      encrypted: sealedPreview.encrypted,
       updatedAt:
         conversation.updatedAt <= message.timestamp
           ? message.timestamp
@@ -46,6 +67,9 @@ export async function flushOutbox(session: ChatSession): Promise<void> {
     .sortBy('timestamp')
 
   for (const message of queued) {
+    // The database is shared by every account used in this browser profile.
+    // Only flush messages composed by the signed-in user.
+    if (message.senderId !== session.userId) continue
     const shouldContinue = await flushMessage(session, message)
     if (!shouldContinue) break
   }
@@ -62,10 +86,43 @@ async function flushMessage(
       return true
     }
 
+    // The queued text may be encrypted at rest. Decrypt before wrapping it in
+    // an E2EE envelope, then seal it again for local storage.
+    const plaintext = await decryptStoredTextForWrite(
+      message.text,
+      message.encrypted,
+    )
+
+    let attachment = message.attachment
+    if (attachment && !attachment.key) {
+      // Image bytes are cached locally under a local id until they reach S3.
+      // Upload them as plaintext now that we're online.
+      const blob = attachment.localId
+        ? await getAttachmentBlob(attachment.localId)
+        : undefined
+      if (!blob) {
+        await db.messages.update(message.id, { status: 'failed' })
+        return true
+      }
+
+      const key = await uploadAttachmentBytes({
+        conversationId: message.conversationId,
+        token: session.token,
+        bytes: blob.bytes,
+        mimeType: attachment.mimeType,
+      })
+      attachment = { ...attachment, key }
+      // Persist the key before sending so a failed send does not re-upload.
+      await db.messages.update(message.id, { attachment })
+      if (attachment.localId) {
+        await moveAttachmentBlob(attachment.localId, key)
+      }
+    }
+
     // Encrypt at flush time: the keys and token may only be available after the
     // device comes back online, even though the text was composed offline.
     const content = await encryptMessage({
-      plaintext: message.text,
+      plaintext,
       conversationId: message.conversationId,
       senderId: session.userId,
       participantIds: Array.from(
@@ -75,12 +132,28 @@ async function flushMessage(
     })
     const response = await sendMessageApi(
       message.conversationId,
-      { content, encrypted: true },
+      {
+        content,
+        encrypted: true,
+        ...(attachment ? { attachment } : {}),
+      },
       session.token,
+    )
+    const configured = await isLocalEncryptionConfigured()
+    const sealedText = await sealStoredText(plaintext, configured)
+    const sealedPreview = await sealStoredText(
+      plaintext || (attachment ? '📷 Photo' : ''),
+      configured,
     )
     const delivered: Message = {
       ...mapMessage(response, conversation),
-      text: message.text,
+      text: sealedText.text,
+      ...(sealedText.encrypted !== undefined
+        ? { encrypted: sealedText.encrypted }
+        : {}),
+      ...(attachment
+        ? { attachment: response.attachment ?? attachment }
+        : {}),
     }
 
     await db.transaction('rw', db.messages, db.conversations, async () => {
@@ -91,11 +164,17 @@ async function flushMessage(
       if (!current) return
 
       const isNewest = current.updatedAt <= message.timestamp
+      if (!isNewest) {
+        await db.conversations.put({ ...current, unread: 0 })
+        return
+      }
+
       await db.conversations.put({
         ...current,
-        lastMessage: isNewest ? delivered.text : current.lastMessage,
-        lastMessageId: isNewest ? delivered.id : current.lastMessageId,
-        updatedAt: isNewest ? delivered.timestamp : current.updatedAt,
+        lastMessage: sealedPreview.text,
+        encrypted: sealedPreview.encrypted,
+        lastMessageId: delivered.id,
+        updatedAt: delivered.timestamp,
         unread: 0,
       })
     })
@@ -108,9 +187,14 @@ async function flushMessage(
       return true
     }
     if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+      // Permanent client error: mark failed and keep flushing the rest.
       await db.messages.update(message.id, { status: 'failed' })
       return true
     }
-    return false
+    // Transient failure (network, 5xx, S3 temporarily unavailable): leave the
+    // message pending so the next sync retries it, but keep flushing the
+    // remaining queued messages instead of blocking the whole outbox.
+    console.warn('[outbox] transient send failure, will retry later', error)
+    return true
   }
 }

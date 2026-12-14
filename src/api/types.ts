@@ -50,6 +50,34 @@ export interface ConversationResponse {
   updatedAt?: string
 }
 
+export interface MessageAttachment {
+  /** S3 object key. */
+  key: string
+  mimeType: string
+  /** Size in bytes of the stored (possibly encrypted) object. */
+  size: number
+  width?: number
+  height?: number
+  /** Base64 AES-GCM IV when the object bytes are encrypted. */
+  iv?: string
+  encrypted?: boolean
+  /** Local-only id used while an offline attachment waits to be uploaded. */
+  localId?: string
+}
+
+export interface AttachmentUploadResponse {
+  key: string
+  uploadUrl: string
+  expiresIn: number
+  headers?: Record<string, string>
+}
+
+export interface AttachmentUrlResponse {
+  url: string
+  expiresIn: number
+  mimeType: string
+}
+
 export interface MessageResponse {
   PK: string
   SK: string
@@ -61,6 +89,7 @@ export interface MessageResponse {
   content: string
   /** True when `content` is a client-side encrypted envelope. */
   encrypted?: boolean
+  attachment?: MessageAttachment
   createdAt: string
 }
 
@@ -86,6 +115,7 @@ export interface RealtimeMessagePayload {
   content: string
   /** True when `content` is a client-side encrypted envelope. */
   encrypted?: boolean
+  attachment?: MessageAttachment
   createdAt: string
 }
 

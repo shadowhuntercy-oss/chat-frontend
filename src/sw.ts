@@ -2,7 +2,8 @@
 
 import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching'
 import badgeUrl from './assets/badge.png?no-inline'
-import type { RealtimeMessagePayload } from './api/types'
+import type { MessageAttachment, RealtimeMessagePayload } from './api/types'
+import { isLocalEncryptionConfigured } from './crypto/localEncryption'
 import { openChatDatabase } from './db/db'
 import { saveIncomingMessage } from './sync/localDb'
 import { loadSession, saveSession } from './sync/session'
@@ -32,6 +33,7 @@ interface PushData {
   messageId?: string
   content?: string
   encrypted?: boolean
+  attachment?: MessageAttachment
   createdAt?: string
 }
 
@@ -50,6 +52,9 @@ function parsePushData(event: PushEvent): PushData {
  */
 async function runBackgroundSync(): Promise<void> {
   await openChatDatabase()
+  // The passcode-derived local data key only exists in a page, so the service
+  // worker cannot write encrypted rows. The page syncs once it is unlocked.
+  if (await isLocalEncryptionConfigured()) return
   const session = await loadSession()
   if (!session) return
   await syncAll(session)
@@ -69,6 +74,9 @@ async function storePushedMessage(data: PushData): Promise<void> {
 
   const session = await loadSession()
   if (!session) return
+  // Without the passcode-derived key the SW cannot encrypt the new row. Let the
+  // notification through and cache the message during the next unlocked sync.
+  if (await isLocalEncryptionConfigured()) return
 
   const payload: RealtimeMessagePayload = {
     conversationId: data.conversationId,
@@ -77,6 +85,7 @@ async function storePushedMessage(data: PushData): Promise<void> {
     senderName: data.senderName,
     content: data.content,
     encrypted: data.encrypted,
+    ...(data.attachment ? { attachment: data.attachment } : {}),
     createdAt: data.createdAt,
   }
   await saveIncomingMessage(payload, session.userId, null, session.token)
