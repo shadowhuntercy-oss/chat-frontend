@@ -3,6 +3,7 @@
 import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching'
 import badgeUrl from './assets/badge.png?no-inline'
 import type { MessageAttachment, RealtimeMessagePayload } from './api/types'
+import { decryptMessage } from './crypto/e2ee'
 import { isLocalEncryptionConfigured } from './crypto/localEncryption'
 import { openChatDatabase } from './db/db'
 import { saveIncomingMessage } from './sync/localDb'
@@ -140,11 +141,39 @@ self.addEventListener('message', (event) => {
   }
 })
 
+async function resolveNotificationBody(
+  data: PushData,
+  fallback: string,
+): Promise<string> {
+  if (!data.encrypted || typeof data.content !== 'string') return fallback
+
+  try {
+    const session = await loadSession()
+    if (!session) return fallback
+
+    const plaintext = await decryptMessage({
+      content: data.content,
+      conversationId: data.conversationId ?? '',
+      senderId: data.senderId ?? '',
+      currentUserId: session.userId,
+      token: session.token,
+    })
+
+    if (plaintext == null) return fallback
+
+    const trimmed = plaintext.trim()
+    if (!trimmed) return data.attachment ? '📷 Photo' : fallback
+    return trimmed.length > 120 ? `${trimmed.slice(0, 117)}...` : trimmed
+  } catch {
+    return fallback
+  }
+}
+
 self.addEventListener('push', (event: PushEvent) => {
   const data = parsePushData(event)
 
   const title = typeof data?.title === 'string' ? data.title : 'New message'
-  const body =
+  const fallbackBody =
     typeof data?.body === 'string' ? data.body : 'You have a new message'
   const url = typeof data?.url === 'string' ? data.url : '/messages'
   const conversationId =
@@ -157,6 +186,8 @@ self.addEventListener('push', (event: PushEvent) => {
       } catch (error) {
         console.warn('[sw] failed to store pushed message', error)
       }
+
+      const body = await resolveNotificationBody(data, fallbackBody)
 
       await self.registration.showNotification(title, {
         body,
