@@ -3,7 +3,14 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 // Server routes proxied to the local Fastify server.
-const apiRoutes = ['/auth', '/users', '/conversations', '/health']
+const apiRoutes = [
+  '/auth',
+  '/users',
+  '/conversations',
+  '/messages',
+  '/push',
+  '/health',
+]
 
 // https://vite.dev/config/
 export default defineConfig({

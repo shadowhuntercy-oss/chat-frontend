@@ -57,6 +57,23 @@ function userIdFromPk(pk: string): string {
   return pk.replace(/^USER#/, '')
 }
 
+/**
+ * The browser can report `onLine` while the API is still unreachable (Wi-Fi
+ * portal, sleeping server, proxy restart). Treat those as offline so the
+ * message is persisted to Dexie instead of being rejected.
+ */
+function isTransientSendError(error: unknown): boolean {
+  if (error instanceof ApiError) {
+    return (
+      error.status >= 500 ||
+      error.status === 408 ||
+      error.status === 425 ||
+      error.status === 429
+    )
+  }
+  return error instanceof TypeError
+}
+
 export const loadUsers = createAsyncThunk<
   PublicUser[],
   void,
@@ -126,43 +143,53 @@ export const sendMessage = createAsyncThunk<
 
       const offline =
         typeof navigator !== 'undefined' && navigator.onLine === false
-
-      if (offline) {
-        const message: Message = {
-          id: createLocalMessageId(),
-          conversationId,
-          senderId: currentUser.id,
-          senderName: currentUser.name,
-          text,
-          timestamp: new Date().toISOString(),
-          status: 'pending',
-          encrypted: true,
-        }
-        await queueOutgoingMessage(message)
-        return { conversationId, message }
-      }
-
-      // Encrypt for every participant device before handing the envelope to the
-      // server. The server stores and relays ciphertext it cannot read.
-      const participantIds = Array.from(
-        new Set([...conversation.participants, currentUser.id]),
-      )
-      const content = await encryptMessage({
-        plaintext: text,
+      const queuedMessage: Message = {
+        id: createLocalMessageId(),
         conversationId,
         senderId: currentUser.id,
-        participantIds,
-        token,
-      })
-      const response = await sendMessageApi(
-        conversationId,
-        { content, encrypted: true },
-        token,
-      )
-      // The API echoes the envelope; keep the plaintext the user typed locally.
-      const message: Message = { ...mapMessage(response, conversation), text }
-      await saveSentMessage(message, getState().chat.activeConversationId)
-      return { conversationId, message }
+        senderName: currentUser.name,
+        text,
+        timestamp: new Date().toISOString(),
+        status: 'pending',
+        encrypted: true,
+      }
+
+      if (offline) {
+        await queueOutgoingMessage(queuedMessage)
+        return { conversationId, message: queuedMessage }
+      }
+
+      try {
+        // Encrypt for every participant device before handing the envelope to
+        // the server. The server stores and relays ciphertext it cannot read.
+        const participantIds = Array.from(
+          new Set([...conversation.participants, currentUser.id]),
+        )
+        const content = await encryptMessage({
+          plaintext: text,
+          conversationId,
+          senderId: currentUser.id,
+          participantIds,
+          token,
+        })
+        const response = await sendMessageApi(
+          conversationId,
+          { content, encrypted: true },
+          token,
+        )
+        // The API echoes the envelope; keep the plaintext the user typed locally.
+        const message: Message = { ...mapMessage(response, conversation), text }
+        await saveSentMessage(message, getState().chat.activeConversationId)
+        return { conversationId, message }
+      } catch (error) {
+        if (!isTransientSendError(error)) throw error
+
+        // Connectivity dropped between the `offline` check and the request.
+        // Keep the message in Dexie so the next sync flushes it in order.
+        console.warn('[chat] send failed; queuing message for retry', error)
+        await queueOutgoingMessage(queuedMessage)
+        return { conversationId, message: queuedMessage }
+      }
     } catch (error) {
       return rejectWithValue(errorMessage(error, 'Unable to send message.'))
     }

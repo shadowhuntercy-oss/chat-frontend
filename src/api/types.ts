@@ -93,6 +93,22 @@ export interface MessageResponse {
   createdAt: string
 }
 
+/** One queued message in a bulk offline flush. */
+export interface BulkSendMessageItem {
+  conversationId: string
+  content: string
+  encrypted?: boolean
+  attachment?: MessageAttachment
+  /** Client-side id echoed back so the outbox can match acknowledgements. */
+  clientMessageId?: string
+  /** Original compose time; the server persists it to preserve ordering. */
+  createdAt?: string
+}
+
+export interface BulkSendMessageResponse {
+  messages: Array<MessageResponse & { clientMessageId?: string }>
+}
+
 export interface MessagePageResponse {
   /** Newest-first page. */
   messages: MessageResponse[]

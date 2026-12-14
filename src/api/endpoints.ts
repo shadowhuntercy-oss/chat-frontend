@@ -3,6 +3,8 @@ import type {
   AttachmentUploadResponse,
   AttachmentUrlResponse,
   AuthResponse,
+  BulkSendMessageItem,
+  BulkSendMessageResponse,
   ConversationResponse,
   DevicePublicKey,
   MarkReadResponse,
@@ -24,6 +26,7 @@ export const API_ROUTES = {
   userConversations: (userId: string) => `/users/${encodeURIComponent(userId)}/conversations`,
   messages: (conversationId: string) =>
     `/conversations/${encodeURIComponent(conversationId)}/messages`,
+  messagesBulk: '/messages/bulk',
   attachmentUpload: (conversationId: string) =>
     `/conversations/${encodeURIComponent(conversationId)}/attachments`,
   attachmentUrl: (conversationId: string, messageId: string) =>
@@ -156,6 +159,21 @@ export function sendMessage(
   return apiRequest<MessageResponse>(
     API_ROUTES.messages(conversationId),
     { method: 'POST', body: JSON.stringify(body) },
+    token,
+  )
+}
+
+/**
+ * Send several queued messages in one request, preserving the order of the
+ * supplied array. Used by the offline outbox when connectivity returns.
+ */
+export function sendMessagesBulk(
+  messages: BulkSendMessageItem[],
+  token?: string | null,
+) {
+  return apiRequest<BulkSendMessageResponse>(
+    API_ROUTES.messagesBulk,
+    { method: 'POST', body: JSON.stringify({ messages }) },
     token,
   )
 }
