@@ -137,3 +137,22 @@ export interface RealtimeMessagePayload {
 
 /** Payload published when the current user is added to a new conversation. */
 export type RealtimeConversationPayload = ConversationResponse
+
+export type CallSignalType =
+  | 'call-invite'
+  | 'call-accept'
+  | 'call-reject'
+  | 'call-cancel'
+  | 'call-end'
+  | 'offer'
+  | 'answer'
+  | 'ice-candidate'
+
+export interface RealtimeCallPayload {
+  conversationId: string
+  fromUserId: string
+  toUserId: string
+  type: CallSignalType
+  payload?: unknown
+  sentAt: string
+}

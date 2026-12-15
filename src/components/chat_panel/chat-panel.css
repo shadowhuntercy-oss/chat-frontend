@@ -33,6 +33,12 @@
 
 .chat-heading {
   min-width: 0;
+  flex: 1;
+}
+
+.chat-call-button {
+  margin-left: auto;
+  --color: var(--app-text);
 }
 
 .chat-heading h2 {

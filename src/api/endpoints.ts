@@ -33,6 +33,7 @@ export const API_ROUTES = {
     `/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/attachment`,
   read: (conversationId: string) =>
     `/conversations/${encodeURIComponent(conversationId)}/read`,
+  callSignal: '/calls/signal',
 } as const
 
 export function health(token?: string | null) {

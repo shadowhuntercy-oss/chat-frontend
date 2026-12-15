@@ -26,6 +26,7 @@ import { ChatPanel } from '../../components/chat_panel/ChatPanel'
 import { ConversationList } from '../../components/conversation_list/ConversationList'
 import { LocalEncryptionModal } from '../../components/local_encryption/LocalEncryptionModal'
 import { NewConversationSheet } from '../../components/new_conversation_sheet/NewConversationSheet'
+import { VideoCallOverlay } from '../../components/call/VideoCallOverlay'
 import {
   clearAuthError,
 } from '../../store/slice/authSlice'
@@ -72,9 +73,13 @@ export function MessagesPage() {
     refreshNotificationState,
     hasMoreMessages,
     handleLoadOlder,
+    videoCall,
   } = useMessagePage()
 
   const [localEncryptionOpen, setLocalEncryptionOpen] = useState(false)
+  const [callSetupOpen, setCallSetupOpen] = useState(false)
+  const [callAudio, setCallAudio] = useState(true)
+  const [callVideo, setCallVideo] = useState(true)
   const mustUnlockLocalData =
     localEncryption.configured && !localEncryption.unlocked
   const localEncryptionIcon = mustUnlockLocalData
@@ -172,6 +177,8 @@ export function MessagesPage() {
             onBack={handleBack}
             onSend={handleSend}
             onSendImage={handleSendImage}
+            onStartCall={() => setCallSetupOpen(true)}
+            callActive={videoCall.callState.status !== 'idle'}
           />
         </div>
       </IonContent>
@@ -180,6 +187,35 @@ export function MessagesPage() {
         isOpen={newConversationOpen}
         onDismiss={() => setNewConversationOpen(false)}
       />
+
+      <IonModal isOpen={callSetupOpen} onDidDismiss={() => setCallSetupOpen(false)}>
+        <IonHeader>
+          <IonToolbar>
+            <IonTitle>Start video call</IonTitle>
+            <IonButtons slot="end">
+              <IonButton onClick={() => setCallSetupOpen(false)}>Close</IonButton>
+            </IonButtons>
+          </IonToolbar>
+        </IonHeader>
+        <IonContent className="ion-padding">
+          <p>Choose options before starting the call.</p>
+          <IonList>
+            <IonItem>
+              <IonLabel>Microphone</IonLabel>
+              <input type="checkbox" checked={callAudio} onChange={(e) => setCallAudio(e.target.checked)} aria-label="Enable microphone" />
+            </IonItem>
+            <IonItem>
+              <IonLabel>Camera</IonLabel>
+              <input type="checkbox" checked={callVideo} onChange={(e) => setCallVideo(e.target.checked)} aria-label="Enable camera" />
+            </IonItem>
+          </IonList>
+          <IonButton expand="block" onClick={async () => { setCallSetupOpen(false); await videoCall.startCall({ audioEnabled: callAudio, videoEnabled: callVideo }) }}>
+            Start call
+          </IonButton>
+        </IonContent>
+      </IonModal>
+
+      <VideoCallOverlay call={videoCall} title={activeConversation?.title ?? 'Call'} />
 
       <IonModal
         isOpen={notificationSettingsOpen}

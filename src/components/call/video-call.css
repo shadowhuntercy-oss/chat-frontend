@@ -1,0 +1,34 @@
+.video-call {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 14, 28, 0.55);
+  padding: 16px;
+}
+.video-call__card {
+  width: min(920px, 100%);
+  max-height: 92vh;
+  overflow: auto;
+  background: var(--app-surface, #fff);
+  color: var(--app-text, #111);
+  border-radius: 16px;
+  padding: 16px;
+  box-shadow: 0 20px 60px rgba(0,0,0,.25);
+}
+.video-call__header { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:12px; }
+.video-call__title { font-size: 18px; font-weight: 700; }
+.video-call__status { color: var(--app-muted, #666); font-size: 13px; margin-top: 2px; }
+.video-call__media { position: relative; background: #111; border-radius: 12px; overflow: hidden; min-height: 280px; }
+.video-call__remote { width: 100%; max-height: 60vh; min-height: 280px; object-fit: contain; background: #111; display:block; }
+.video-call__local {
+  position: absolute; right: 12px; bottom: 12px; width: min(220px, 32%);
+  aspect-ratio: 4/3; object-fit: cover; border-radius: 10px; border: 2px solid rgba(255,255,255,.7); background:#333;
+}
+.video-call__actions { display:flex; flex-wrap:wrap; gap:8px; margin-top: 14px; align-items:center; }
+.video-call__incoming p { margin: 0 0 10px; }
+.video-call__toggles { display:flex; gap:16px; margin-bottom: 12px; }
+.video-call__toggles label { display:flex; gap:8px; align-items:center; font-size: 14px; }
+.video-call__error { margin-top: 10px; color: #b91c1c; font-size: 13px; }

@@ -2,6 +2,7 @@ import Pusher from 'pusher-js'
 import { useEffect, useRef } from 'react'
 import { PUSHER_CLUSTER, PUSHER_KEY } from '../api/config'
 import type {
+  RealtimeCallPayload,
   RealtimeConversationPayload,
   RealtimeMessagePayload,
 } from '../api/types'
@@ -12,6 +13,21 @@ import {
 
 const MESSAGE_EVENT = 'private-message'
 const CONVERSATION_EVENT = 'private-conversation'
+const CALL_EVENT = 'private-call'
+
+export type CallSignalHandler = (payload: RealtimeCallPayload) => void
+const callHandlers = new Set<CallSignalHandler>()
+
+export function subscribeToCallSignals(handler: CallSignalHandler): () => void {
+  callHandlers.add(handler)
+  return () => {
+    callHandlers.delete(handler)
+  }
+}
+
+function emitCallSignal(payload: RealtimeCallPayload) {
+  for (const handler of callHandlers) handler(payload)
+}
 
 let client: Pusher | null = null
 let warnedAboutMissingConfig = false
@@ -84,11 +100,17 @@ export function useRealtimeMessages(
       )
     }
 
+    const callHandler = (payload: RealtimeCallPayload) => {
+      emitCallSignal(payload)
+    }
+
     channel.bind(MESSAGE_EVENT, messageHandler)
     channel.bind(CONVERSATION_EVENT, conversationHandler)
+    channel.bind(CALL_EVENT, callHandler)
     return () => {
       channel.unbind(MESSAGE_EVENT, messageHandler)
       channel.unbind(CONVERSATION_EVENT, conversationHandler)
+      channel.unbind(CALL_EVENT, callHandler)
       pusher.unsubscribe(userId)
     }
   }, [userId])

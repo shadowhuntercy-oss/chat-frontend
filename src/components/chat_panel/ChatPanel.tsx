@@ -5,6 +5,7 @@ import {
   chatbubblesOutline,
   imageOutline,
   sendOutline,
+  videocamOutline,
 } from 'ionicons/icons'
 import { Avatar } from '../avatar/Avatar'
 import { MessageImage } from './MessageImage'
@@ -27,6 +28,8 @@ interface ChatPanelProps {
   onBack: () => void
   onSend: (text: string) => Promise<void> | void
   onSendImage: (file: File, caption?: string) => Promise<void> | void
+  onStartCall?: () => void
+  callActive?: boolean
 }
 
 export function ChatPanel({
@@ -40,6 +43,8 @@ export function ChatPanel({
   onBack,
   onSend,
   onSendImage,
+  onStartCall,
+  callActive,
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
@@ -162,6 +167,18 @@ export function ChatPanel({
           <h2>{title}</h2>
           <span className="chat-status">{conversation.channelId}</span>
         </div>
+
+        {onStartCall && (
+          <IonButton
+            fill="clear"
+            className="chat-call-button"
+            aria-label="Start video call"
+            onClick={onStartCall}
+            disabled={callActive}
+          >
+            <IonIcon slot="icon-only" icon={videocamOutline} />
+          </IonButton>
+        )}
       </header>
 
       <div className="message-scroll" ref={scrollRef}>

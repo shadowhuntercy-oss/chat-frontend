@@ -32,6 +32,7 @@ import {
   decodeMessages,
 } from '../../sync/localDb'
 import { useChatSync } from '../../sync/useChatSync'
+import { useVideoCall } from '../../call/useVideoCall'
 import type { Conversation, Message } from '../../store/types'
 import './messages.css'
 
@@ -150,6 +151,14 @@ export const useMessagePage = () => {
     token,
     activeConversationId: activeId,
     enabled: localEncryptionReady,
+  })
+
+  const videoCall = useVideoCall({
+    currentUserId,
+    token,
+    activeConversationId: activeId,
+    activeConversationParticipants: activeConversation?.participants ?? [],
+    activeConversationTitle: activeConversation?.title,
   })
 
   const refreshNotificationState = async () => {
@@ -403,5 +412,6 @@ export const useMessagePage = () => {
     refreshNotificationState,
     hasMoreMessages: totalMessages > messages.length,
     handleLoadOlder,
+    videoCall,
   }
 }
