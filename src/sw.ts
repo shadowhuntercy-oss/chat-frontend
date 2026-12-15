@@ -208,6 +208,12 @@ self.addEventListener('push', (event: PushEvent) => {
   const url = typeof data?.url === 'string' ? data.url : '/messages'
   const conversationId =
     typeof data?.conversationId === 'string' ? data.conversationId : undefined
+  // A shared tag per conversation makes each new message replace the previous
+  // notification. Give every push its own tag so messages stack instead.
+  const messageKey =
+    data.messageId ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`
+  const notificationTag = `chat-${conversationId ?? 'general'}-${messageKey}`
+  const timestamp = data.createdAt ? Date.parse(data.createdAt) : NaN
 
   event.waitUntil(
     (async () => {
@@ -223,8 +229,12 @@ self.addEventListener('push', (event: PushEvent) => {
         body,
         icon: '/pwa-192x192.png',
         badge: badgeUrl,
-        tag: conversationId ? `chat-${conversationId}` : 'chat',
-        data: { url, conversationId },
+        tag: notificationTag,
+        // With a unique tag this keeps each message separate without announcing
+        // every incoming message as a notification "update".
+        renotify: false,
+        ...(Number.isFinite(timestamp) ? { timestamp } : {}),
+        data: { url, conversationId, messageId: data.messageId },
         vibrate: [200, 100, 200],
       } as NotificationOptions & { vibrate?: number[] })
     })(),
