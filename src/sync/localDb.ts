@@ -100,8 +100,23 @@ export async function saveIncomingMessage(
 ): Promise<void> {
   // Realtime and web push can deliver the same message (and a push can arrive
   // after a sync already stored it). Never decrypt or rewrite an existing row:
-  // the first writer already stored the canonical copy.
-  if (await db.messages.get(payload.messageId)) return
+  // the first writer already stored the canonical copy. However, a push can
+  // arrive before the realtime event that carries link metadata, so backfill
+  // just that field when the later delivery has it.
+  const existing = await db.messages.get(payload.messageId)
+  if (existing) {
+    if (payload.linkPreview) {
+      // A push may carry only the URL while realtime/sync carries the full
+      // metadata. Keep whichever fields are already present and fill the rest.
+      const merged = existing.linkPreview
+        ? { ...payload.linkPreview, ...existing.linkPreview }
+        : payload.linkPreview
+      if (JSON.stringify(existing.linkPreview) !== JSON.stringify(merged)) {
+        await db.messages.update(payload.messageId, { linkPreview: merged })
+      }
+    }
+    return
+  }
 
   const resolved = await resolveMessageContent({
     content: payload.content,

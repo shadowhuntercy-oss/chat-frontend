@@ -370,11 +370,16 @@ export const useMessagePage = () => {
     setMessageLimit((limit) => limit + MESSAGE_PAGE_SIZE)
   }
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
     dispatch(resetChat())
     dispatch(logout())
-    void clearLocalDb()
-    navigate('/login', { replace: true })
+    // Wait for the local cache (including message rows with link previews) to
+    // be cleared before a new login can start its sync.
+    try {
+      await clearLocalDb()
+    } finally {
+      navigate('/login', { replace: true })
+    }
   }
 
   return {

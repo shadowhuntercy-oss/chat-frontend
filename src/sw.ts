@@ -2,7 +2,11 @@
 
 import { cleanupOutdatedCaches, precacheAndRoute } from 'workbox-precaching'
 import badgeUrl from './assets/badge.png?no-inline'
-import type { MessageAttachment, RealtimeMessagePayload } from './api/types'
+import type {
+  LinkPreview,
+  MessageAttachment,
+  RealtimeMessagePayload,
+} from './api/types'
 import { decryptMessage } from './crypto/e2ee'
 import { isLocalEncryptionConfigured } from './crypto/localEncryption'
 import { openChatDatabase } from './db/db'
@@ -35,6 +39,7 @@ interface PushData {
   content?: string
   encrypted?: boolean
   attachment?: MessageAttachment
+  linkPreview?: LinkPreview
   createdAt?: string
 }
 
@@ -87,6 +92,7 @@ async function storePushedMessage(data: PushData): Promise<void> {
     content: data.content,
     encrypted: data.encrypted,
     ...(data.attachment ? { attachment: data.attachment } : {}),
+    ...(data.linkPreview ? { linkPreview: data.linkPreview } : {}),
     createdAt: data.createdAt,
   }
   await saveIncomingMessage(payload, session.userId, null, session.token)
