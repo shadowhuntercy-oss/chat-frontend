@@ -13,7 +13,7 @@ import { openChatDatabase } from './db/db'
 import { saveIncomingMessage } from './sync/localDb'
 import { loadSession, saveSession } from './sync/session'
 import { syncAll } from './sync/sync'
-import { getMessage } from './api/endpoints'
+import { getMessage, fetchLinkPreview as fetchLinkPreviewFromApi } from './api/endpoints'
 
 declare const self: ServiceWorkerGlobalScope
 
@@ -67,6 +67,16 @@ async function runBackgroundSync(): Promise<void> {
   await syncAll(session)
 }
 
+async function fetchLinkPreview(url: string): Promise<LinkPreview | undefined> {
+  try {
+    const session = await loadSession()
+    const preview = await fetchLinkPreviewFromApi(url, session?.token ?? undefined)
+    return preview
+  } catch {
+    return undefined
+  }
+}
+
 /** Store a message delivered by push so it is available before the next sync. */
 async function storePushedMessage(data: PushData): Promise<void> {
   if (
@@ -77,6 +87,12 @@ async function storePushedMessage(data: PushData): Promise<void> {
     !data.createdAt
   ) {
     return
+  }
+
+  // Fetch link preview if URL is present, before storing to DB
+  let linkPreview: LinkPreview | undefined
+  if (data.url) {
+    linkPreview = await fetchLinkPreview(data.url)
   }
 
   const session = await loadSession()
@@ -93,7 +109,7 @@ async function storePushedMessage(data: PushData): Promise<void> {
     content: data.content,
     encrypted: data.encrypted,
     ...(data.attachment ? { attachment: data.attachment } : {}),
-    ...(data.linkPreview ? { linkPreview: data.linkPreview } : {}),
+    ...(linkPreview ? { linkPreview } : {}),
     createdAt: data.createdAt,
   }
   await saveIncomingMessage(payload, session.userId, null, session.token)
@@ -225,18 +241,22 @@ self.addEventListener('push', (event: PushEvent) => {
 
       const body = await resolveNotificationBody(data, fallbackBody)
 
+      const linkPreview = data.linkPreview
+        ? data.linkPreview
+        : await (data.url
+            ? fetchLinkPreview(data.url)
+            : undefined)
+
       await self.registration.showNotification(title, {
         body,
         icon: '/pwa-192x192.png',
         badge: badgeUrl,
         tag: notificationTag,
-        // With a unique tag this keeps each message separate without announcing
-        // every incoming message as a notification "update".
         renotify: false,
-        ...(Number.isFinite(timestamp) ? { timestamp } : {}),
-        data: { url, conversationId, messageId: data.messageId },
         vibrate: [200, 100, 200],
-      } as NotificationOptions & { vibrate?: number[] })
+        ...(linkPreview ? { data: { linkPreview } } : {}),
+        ...(Number.isFinite(timestamp) ? { timestamp } : {}),
+      } as NotificationOptions & { data?: { linkPreview?: LinkPreview } })
     })(),
   )
 })
