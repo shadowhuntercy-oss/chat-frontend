@@ -89,7 +89,7 @@ export function MessagesPage() {
       : shieldOutline
 
   const syncLabel = !online
-    ? 'offline'
+    ? 'disconnected'
     : syncing
       ? 'syncing…'
       : syncError
