@@ -37,6 +37,23 @@ export interface SyncOptions {
   activeConversationId?: string | null
 }
 
+// Prevent concurrent sync runs (e.g. page "online" handler + service worker
+// background sync, or rapid manual refreshes). Concurrent runs would read the
+// same pending outbox rows and send them twice. Later callers wait for the
+// in-flight sync, then run one more pass to pick up anything that arrived.
+let syncInFlight: Promise<void> | null = null
+let syncQueued = false
+let queuedOptions: SyncOptions = {}
+
+async function withSyncLock<T>(fn: () => Promise<T>): Promise<T> {
+  // Coordinate across tabs and the service worker when available.
+  const locks = (globalThis as unknown as { navigator?: { locks?: { request: <R>(name: string, cb: () => Promise<R>) => Promise<R> } } }).navigator?.locks
+  if (locks?.request) {
+    return locks.request('chat-sync', fn)
+  }
+  return fn()
+}
+
 /**
  * Push everything that happened offline, then pull the user's conversations and
  * walk every conversation's message pages until the cursor is exhausted.
@@ -44,6 +61,37 @@ export interface SyncOptions {
  * which makes the first sync a full backfill and later syncs incremental.
  */
 export async function syncAll(
+  session: ChatSession,
+  options: SyncOptions = {},
+): Promise<void> {
+  if (syncInFlight) {
+    // Coalesce concurrent callers into a single follow-up pass so we don't run
+    // overlapping flushes while still not dropping a requested sync.
+    queuedOptions = { ...queuedOptions, ...options }
+    if (!syncQueued) {
+      syncQueued = true
+      syncInFlight = syncInFlight
+        .catch(() => undefined)
+        .then(() => {
+          syncQueued = false
+          const nextOptions = queuedOptions
+          queuedOptions = {}
+          return withSyncLock(() => syncAllInternal(session, nextOptions))
+        })
+        .finally(() => {
+          if (!syncQueued) syncInFlight = null
+        })
+    }
+    return syncInFlight
+  }
+
+  syncInFlight = withSyncLock(() => syncAllInternal(session, options)).finally(() => {
+    if (!syncQueued) syncInFlight = null
+  })
+  return syncInFlight
+}
+
+async function syncAllInternal(
   session: ChatSession,
   options: SyncOptions = {},
 ): Promise<void> {
