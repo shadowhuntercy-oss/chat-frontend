@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { IonButton, IonIcon } from '@ionic/react'
 import {
+  browsersOutline,
   callOutline,
   closeOutline,
   desktopOutline,
@@ -70,7 +71,7 @@ export function VideoCallOverlay({
           </div>
           {inCall && (
             <IonButton fill="clear" onClick={() => void pip()} aria-label="Picture in picture">
-              PiP
+              <IonIcon slot="icon-only" icon={browsersOutline} />
             </IonButton>
           )}
         </div>
