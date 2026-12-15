@@ -3,7 +3,7 @@ import {
   sendMessagesBulk as sendMessagesBulkApi,
 } from '../api/endpoints'
 import { ApiError } from '../api/http'
-import type { MessageAttachment, MessageResponse } from '../api/types'
+import type { LinkPreview, MessageAttachment, MessageResponse } from '../api/types'
 import { mapMessage } from '../chat/mappers'
 import { encryptMessage, EncryptionError } from '../crypto/e2ee'
 import {
@@ -47,6 +47,8 @@ interface PreparedMessage {
   attachment?: MessageAttachment
   /** Readable message text, kept locally after the server echoes ciphertext. */
   plaintext: string
+  /** Link metadata resolved when the message was composed. */
+  linkPreview?: LinkPreview
 }
 
 type PrepareResult =
@@ -203,7 +205,14 @@ async function prepareMessage(
 
     return {
       status: 'ready',
-      value: { original: message, conversation, content, attachment, plaintext },
+      value: {
+        original: message,
+        conversation,
+        content,
+        attachment,
+        plaintext,
+        ...(message.linkPreview ? { linkPreview: message.linkPreview } : {}),
+      },
     }
   } catch (error) {
     if (error instanceof EncryptionError) {
@@ -318,6 +327,9 @@ async function persistDelivered(
     ...(prepared.attachment
       ? { attachment: response.attachment ?? prepared.attachment }
       : {}),
+    ...(response.linkPreview ?? prepared.linkPreview
+      ? { linkPreview: response.linkPreview ?? prepared.linkPreview }
+      : {}),
   }
 
   await db.transaction('rw', db.messages, db.conversations, async () => {
@@ -351,6 +363,7 @@ function toSendBody(prepared: PreparedMessage) {
     ...(prepared.attachment
       ? { attachment: stripLocalAttachment(prepared.attachment) }
       : {}),
+    ...(prepared.linkPreview ? { linkPreview: prepared.linkPreview } : {}),
   }
 }
 
@@ -364,6 +377,7 @@ function toBulkItem(prepared: PreparedMessage) {
     ...(prepared.attachment
       ? { attachment: stripLocalAttachment(prepared.attachment) }
       : {}),
+    ...(prepared.linkPreview ? { linkPreview: prepared.linkPreview } : {}),
   }
 }
 

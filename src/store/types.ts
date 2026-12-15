@@ -1,4 +1,4 @@
-import type { MessageAttachment } from '../api/types'
+import type { LinkPreview, MessageAttachment } from '../api/types'
 
 export interface PublicUser {
   id: string
@@ -29,6 +29,8 @@ export interface Message {
   encrypted?: boolean
   /** Image stored in S3 and cached locally; the bytes are E2EE. */
   attachment?: MessageAttachment
+  /** Link metadata fetched when the message was composed. */
+  linkPreview?: LinkPreview
   /**
    * Raw AES-GCM key for the attachment bytes. It arrives inside the E2EE
    * message envelope, is sealed at rest like text, and is never sent back to

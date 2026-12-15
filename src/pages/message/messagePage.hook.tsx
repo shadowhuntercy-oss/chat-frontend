@@ -25,6 +25,7 @@ import { useAppDispatch, useAppSelector } from '../../store/hooks'
 import { getExistingPushSubscription, subscribeToWebPush } from '../../push/webPush'
 import { subscribePush } from '../../api/push'
 import { useLocalEncryption } from '../../crypto/useLocalEncryption'
+import type { LinkPreview } from '../../api/types'
 import { db } from '../../db/db'
 import {
   clearLocalDb,
@@ -315,10 +316,10 @@ export const useMessagePage = () => {
     setNewConversationOpen(true)
   }
 
-  const handleSend = async (text: string) => {
+  const handleSend = async (text: string, linkPreview?: LinkPreview) => {
     if (!activeConversation) return
     await dispatch(
-      sendMessage({ conversationId: activeConversation.id, text }),
+      sendMessage({ conversationId: activeConversation.id, text, linkPreview }),
     ).unwrap()
   }
 

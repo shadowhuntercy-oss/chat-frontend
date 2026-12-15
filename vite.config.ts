@@ -8,6 +8,7 @@ const apiRoutes = [
   '/users',
   '/conversations',
   '/messages',
+  '/link-preview',
   '/push',
   '/health',
 ]

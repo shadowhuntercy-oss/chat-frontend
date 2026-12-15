@@ -9,11 +9,14 @@ import {
 } from 'ionicons/icons'
 import { Avatar } from '../avatar/Avatar'
 import { MessageImage } from './MessageImage'
+import { fetchLinkPreview } from '../../api/endpoints'
+import type { LinkPreview } from '../../api/types'
 import {
   formatClock,
   formatDayLabel,
   isSameDayAs,
 } from '../../utils/format'
+import { extractFirstUrl } from '../../utils/links'
 import type { Conversation, Message } from '../../store/types'
 import './chat-panel.css'
 
@@ -26,7 +29,7 @@ interface ChatPanelProps {
   hasMoreMessages: boolean
   onLoadOlder: () => void
   onBack: () => void
-  onSend: (text: string) => Promise<void> | void
+  onSend: (text: string, linkPreview?: LinkPreview) => Promise<void> | void
   onSendImage: (file: File, caption?: string) => Promise<void> | void
   onStartCall?: () => void
   callActive?: boolean
@@ -48,6 +51,11 @@ export function ChatPanel({
 }: ChatPanelProps) {
   const [draft, setDraft] = useState('')
   const [sending, setSending] = useState(false)
+  const [draftPreview, setDraftPreview] = useState<{
+    url: string
+    preview: LinkPreview
+  } | null>(null)
+  const previewUrlRef = useRef<string | undefined>(undefined)
   const scrollRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const lastMessageIdRef = useRef<string | undefined>(undefined)
@@ -82,6 +90,34 @@ export function ChatPanel({
     }
   }, [conversationId, messages, loading])
 
+  // Look up link metadata while the user types so the preview is ready when
+  // the message is sent. Failures are silent: the message still sends, and a
+  // plain link remains visible in the text.
+  useEffect(() => {
+    const url = extractFirstUrl(draft)
+    if (url !== previewUrlRef.current) {
+      previewUrlRef.current = url
+      setDraftPreview(null)
+    }
+    if (!url || !token || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+      return
+    }
+
+    let active = true
+    const timer = window.setTimeout(() => {
+      void fetchLinkPreview(url, token)
+        .then((preview) => {
+          if (active) setDraftPreview({ url, preview })
+        })
+        .catch(() => undefined)
+    }, 400)
+
+    return () => {
+      active = false
+      window.clearTimeout(timer)
+    }
+  }, [draft, token])
+
   const handleLoadOlder = () => {
     const element = scrollRef.current
     if (element) {
@@ -114,8 +150,18 @@ export function ChatPanel({
 
     setSending(true)
     try {
-      await onSend(text)
+      const url = extractFirstUrl(text)
+      let linkPreview =
+        draftPreview && draftPreview.url === url ? draftPreview.preview : undefined
+      // The debounced lookup may still be in flight when the user hits send.
+      if (!linkPreview && url && token) {
+        linkPreview = await fetchLinkPreview(url, token).catch(() => undefined)
+      }
+
+      await onSend(text, linkPreview)
       setDraft('')
+      setDraftPreview(null)
+      previewUrlRef.current = undefined
     } catch {
       // The error is surfaced as a toast by the messages page.
     } finally {
@@ -234,6 +280,39 @@ export function ChatPanel({
                     {message.text && (
                       <span className="bubble-text">{message.text}</span>
                     )}
+                    {message.linkPreview && (
+                      <a
+                        className="message-link-card"
+                        href={message.linkPreview.url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        {message.linkPreview.image && (
+                          <img
+                            className="message-link-card__image"
+                            src={message.linkPreview.image}
+                            alt=""
+                            loading="lazy"
+                          />
+                        )}
+                        <span className="message-link-card__body">
+                          <strong className="message-link-card__title">
+                            {message.linkPreview.title ||
+                              message.linkPreview.siteName ||
+                              new URL(message.linkPreview.url).hostname}
+                          </strong>
+                          {message.linkPreview.description && (
+                            <span className="message-link-card__description">
+                              {message.linkPreview.description}
+                            </span>
+                          )}
+                          <span className="message-link-card__url">
+                            {message.linkPreview.siteName ||
+                              new URL(message.linkPreview.url).hostname}
+                          </span>
+                        </span>
+                      </a>
+                    )}
                     <span className="bubble-time">
                       {formatClock(message.timestamp)}
                       {message.status === 'pending' && ' · sending…'}
@@ -265,17 +344,40 @@ export function ChatPanel({
         >
           <IonIcon slot="icon-only" icon={imageOutline} />
         </IonButton>
-        <IonTextarea
-          className="composer-input"
-          value={draft}
-          rows={1}
-          autoGrow
-          maxlength={1000}
-          placeholder={`Message ${firstName}…`}
-          aria-label={`Message ${title}`}
-          onIonInput={(event) => setDraft(event.detail.value ?? '')}
-          onKeyDown={handleKeyDown}
-        />
+        <div className="composer-input-wrap">
+          {draftPreview && (
+            <div className="composer-link-preview">
+              {draftPreview.preview.image && (
+                <img
+                  className="composer-link-preview__image"
+                  src={draftPreview.preview.image}
+                  alt=""
+                />
+              )}
+              <span className="composer-link-preview__text">
+                <strong>
+                  {draftPreview.preview.title ||
+                    draftPreview.preview.siteName ||
+                    new URL(draftPreview.url).hostname}
+                </strong>
+                <span>
+                  {draftPreview.preview.description || draftPreview.url}
+                </span>
+              </span>
+            </div>
+          )}
+          <IonTextarea
+            className="composer-input"
+            value={draft}
+            rows={1}
+            autoGrow
+            maxlength={1000}
+            placeholder={`Message ${firstName}…`}
+            aria-label={`Message ${title}`}
+            onIonInput={(event) => setDraft(event.detail.value ?? '')}
+            onKeyDown={handleKeyDown}
+          />
+        </div>
         <IonButton
           className="send-button"
           aria-label="Send message"

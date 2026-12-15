@@ -7,6 +7,7 @@ import type {
   BulkSendMessageResponse,
   ConversationResponse,
   DevicePublicKey,
+  LinkPreview,
   MarkReadResponse,
   MessageAttachment,
   MessagePageResponse,
@@ -27,6 +28,7 @@ export const API_ROUTES = {
   messages: (conversationId: string) =>
     `/conversations/${encodeURIComponent(conversationId)}/messages`,
   messagesBulk: '/messages/bulk',
+  linkPreview: '/link-preview',
   attachmentUpload: (conversationId: string) =>
     `/conversations/${encodeURIComponent(conversationId)}/attachments`,
   attachmentUrl: (conversationId: string, messageId: string) =>
@@ -38,6 +40,17 @@ export const API_ROUTES = {
 
 export function health(token?: string | null) {
   return apiRequest<{ status?: string }>(API_ROUTES.health, {}, token)
+}
+
+/** Resolve Open Graph/Twitter metadata for a link before sending it. */
+export function fetchLinkPreview(url: string, token?: string | null) {
+  const search = new URLSearchParams()
+  search.set('url', url)
+  return apiRequest<LinkPreview>(
+    `${API_ROUTES.linkPreview}?${search.toString()}`,
+    {},
+    token,
+  )
 }
 
 export function register(
@@ -154,6 +167,7 @@ export function sendMessage(
     content: string
     encrypted?: boolean
     attachment?: MessageAttachment
+    linkPreview?: LinkPreview
   },
   token?: string | null,
 ) {

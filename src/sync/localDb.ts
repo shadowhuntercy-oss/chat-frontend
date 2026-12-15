@@ -133,6 +133,7 @@ export async function saveIncomingMessage(
       timestamp: payload.createdAt,
       ...(resolved.encrypted ? { encrypted: true } : {}),
       ...(payload.attachment ? { attachment: payload.attachment } : {}),
+      ...(payload.linkPreview ? { linkPreview: payload.linkPreview } : {}),
       ...(sealedKey ? { attachmentKey: sealedKey.text } : {}),
       ...sealedText,
     }

@@ -78,6 +78,15 @@ export interface AttachmentUrlResponse {
   mimeType: string
 }
 
+/** Metadata resolved by GET /link-preview and stored with a message. */
+export interface LinkPreview {
+  url: string
+  title?: string
+  description?: string
+  image?: string
+  siteName?: string
+}
+
 export interface MessageResponse {
   PK: string
   SK: string
@@ -90,6 +99,7 @@ export interface MessageResponse {
   /** True when `content` is a client-side encrypted envelope. */
   encrypted?: boolean
   attachment?: MessageAttachment
+  linkPreview?: LinkPreview
   createdAt: string
 }
 
@@ -99,6 +109,7 @@ export interface BulkSendMessageItem {
   content: string
   encrypted?: boolean
   attachment?: MessageAttachment
+  linkPreview?: LinkPreview
   /** Client-side id echoed back so the outbox can match acknowledgements. */
   clientMessageId?: string
   /** Original compose time; the server persists it to preserve ordering. */
@@ -132,6 +143,7 @@ export interface RealtimeMessagePayload {
   /** True when `content` is a client-side encrypted envelope. */
   encrypted?: boolean
   attachment?: MessageAttachment
+  linkPreview?: LinkPreview
   createdAt: string
 }
 

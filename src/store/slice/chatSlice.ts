@@ -17,6 +17,7 @@ import { putAttachmentBlob, moveAttachmentBlob } from '../../attachments/blobCac
 import { uploadAttachmentBytes } from '../../attachments/upload'
 import { db } from '../../db/db'
 import type { ChatState } from '../chatTypes'
+import type { LinkPreview } from '../../api/types'
 import type { Conversation, Message, PublicUser } from '../types'
 import {
   clearReadWatermark,
@@ -120,11 +121,11 @@ export const createConversation = createAsyncThunk<
 
 export const sendMessage = createAsyncThunk<
   { conversationId: string; message: Message },
-  { conversationId: string; text: string },
+  { conversationId: string; text: string; linkPreview?: LinkPreview },
   { state: AuthSliceState & ChatSliceState; rejectValue: string }
 >(
   'chat/sendMessage',
-  async ({ conversationId, text }, { getState, rejectWithValue }) => {
+  async ({ conversationId, text, linkPreview }, { getState, rejectWithValue }) => {
     const { currentUser, token } = getState().auth
     if (!currentUser || !token) {
       return rejectWithValue('Sign in to send messages.')
@@ -152,6 +153,7 @@ export const sendMessage = createAsyncThunk<
         timestamp: new Date().toISOString(),
         status: 'pending',
         encrypted: true,
+        ...(linkPreview ? { linkPreview } : {}),
       }
 
       if (offline) {
@@ -174,11 +176,15 @@ export const sendMessage = createAsyncThunk<
         })
         const response = await sendMessageApi(
           conversationId,
-          { content, encrypted: true },
+          { content, encrypted: true, ...(linkPreview ? { linkPreview } : {}) },
           token,
         )
         // The API echoes the envelope; keep the plaintext the user typed locally.
-        const message: Message = { ...mapMessage(response, conversation), text }
+        const message: Message = {
+          ...mapMessage(response, conversation),
+          text,
+          ...(linkPreview && !response.linkPreview ? { linkPreview } : {}),
+        }
         await saveSentMessage(message, getState().chat.activeConversationId)
         return { conversationId, message }
       } catch (error) {
