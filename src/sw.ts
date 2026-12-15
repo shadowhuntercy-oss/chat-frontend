@@ -221,7 +221,6 @@ self.addEventListener('push', (event: PushEvent) => {
   const title = typeof data?.title === 'string' ? data.title : 'New message'
   const fallbackBody =
     typeof data?.body === 'string' ? data.body : 'You have a new message'
-  const url = typeof data?.url === 'string' ? data.url : '/messages'
   const conversationId =
     typeof data?.conversationId === 'string' ? data.conversationId : undefined
   // A shared tag per conversation makes each new message replace the previous
