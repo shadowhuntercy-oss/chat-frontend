@@ -253,9 +253,14 @@ self.addEventListener('push', (event: PushEvent) => {
         tag: notificationTag,
         renotify: false,
         vibrate: [200, 100, 200],
-        ...(linkPreview ? { data: { linkPreview } } : {}),
+        data: {
+          url: data.url,
+          conversationId,
+          messageId: data.messageId,
+          ...(linkPreview ? { linkPreview } : {}),
+        },
         ...(Number.isFinite(timestamp) ? { timestamp } : {}),
-      } as NotificationOptions & { data?: { linkPreview?: LinkPreview } })
+      } as NotificationOptions & { data?: { url?: string; conversationId?: string; messageId?: string; linkPreview?: LinkPreview } })
     })(),
   )
 })
