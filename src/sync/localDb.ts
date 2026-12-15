@@ -2,9 +2,9 @@ import type { ConversationResponse, RealtimeMessagePayload } from '../api/types'
 import { mapConversation, senderNameFor } from '../chat/mappers'
 import { resolveMessageContent } from '../crypto/e2ee'
 import {
+  clearLocalEncryptionKeys,
   decryptStoredText,
   isLocalEncryptionConfigured,
-  lockLocalEncryption,
   sealStoredText,
 } from '../crypto/localEncryption'
 import { db } from '../db/db'
@@ -318,8 +318,8 @@ export async function decodeConversations(
 }
 
 export async function clearLocalDb(): Promise<void> {
-  // Drop the in-memory local data key before deleting the wrapped config.
-  lockLocalEncryption()
+  // Drop all in-memory wrapping keys before deleting the wrapped config.
+  await clearLocalEncryptionKeys()
   await db.transaction(
     'rw',
     db.conversations,

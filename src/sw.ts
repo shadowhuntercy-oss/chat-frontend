@@ -13,6 +13,7 @@ import { openChatDatabase } from './db/db'
 import { saveIncomingMessage } from './sync/localDb'
 import { loadSession, saveSession } from './sync/session'
 import { syncAll } from './sync/sync'
+import { getMessage } from './api/endpoints'
 
 declare const self: ServiceWorkerGlobalScope
 
@@ -147,18 +148,41 @@ self.addEventListener('message', (event) => {
   }
 })
 
+/**
+ * Show readable text for encrypted messages without ever putting ciphertext or
+ * plaintext in the push payload. The SW fetches the stored envelope with its
+ * session token and decrypts it locally; failures keep the server's generic
+ * notification body.
+ */
 async function resolveNotificationBody(
   data: PushData,
   fallback: string,
 ): Promise<string> {
-  if (!data.encrypted || typeof data.content !== 'string') return fallback
-
   try {
     const session = await loadSession()
     if (!session) return fallback
 
+    let content = data.content
+    if (
+      data.encrypted &&
+      data.conversationId &&
+      data.messageId &&
+      typeof content !== 'string'
+    ) {
+      const stored = await getMessage(
+        data.conversationId,
+        data.messageId,
+        session.token,
+      )
+      if (stored.encrypted && typeof stored.content === 'string') {
+        content = stored.content
+      }
+    }
+
+    if (!data.encrypted || typeof content !== 'string') return fallback
+
     const plaintext = await decryptMessage({
-      content: data.content,
+      content,
       conversationId: data.conversationId ?? '',
       senderId: data.senderId ?? '',
       currentUserId: session.userId,

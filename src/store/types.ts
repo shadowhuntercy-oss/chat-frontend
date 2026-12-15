@@ -21,10 +21,8 @@ export interface Message {
   timestamp: string
   status?: MessageStatus
   /**
-   * True when the text is protected on this device. Locally encrypted text is
-   * stored with a `lenc:v1:` prefix; older plaintext rows (including messages
-   * that arrived as E2EE envelopes before local protection existed) keep this
-   * flag without the prefix and are read as-is.
+   * True when `text` is wrapped for at-rest storage (device key or passcode).
+   * Legacy plaintext rows leave this unset.
    */
   encrypted?: boolean
   /** Image stored in S3 and cached locally; the bytes are E2EE. */

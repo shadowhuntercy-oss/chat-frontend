@@ -1,22 +1,27 @@
 /**
  * Local-at-rest encryption for messages stored in IndexedDB.
  *
- * The database never holds plaintext once protection is enabled:
+ * The database never holds plaintext message text:
  * - a random AES-GCM data key encrypts message text and conversation previews,
  * - that data key is wrapped with a key derived from the user's local passcode
  *   (PBKDF2-SHA-256, random salt) and only that wrapped form is persisted,
- * - the unwrapped data key lives in this module's memory and is lost on reload,
+ * - before a passcode exists, a non-extractable per-browser key wraps values so
+ *   Dexie still never stores plaintext,
+ * - unwrapped keys live only in this module's memory and are lost on reload,
  *   logout or an explicit lock.
  *
  * The service worker has its own module instance and no passcode, so it cannot
- * decrypt local data while the page is closed. That is the deliberate tradeoff
- * for at-rest protection.
+ * read passcode-protected rows while the page is closed. It can still write
+ * device-key rows until a passcode is configured.
  */
 
 import { db } from '../db/db'
 
 const CONFIG_KEY = 'localEncryption'
 const TEXT_PREFIX = 'lenc:v1:'
+/** Used before a passcode is set up, so Dexie still never holds plaintext. */
+const DEVICE_TEXT_PREFIX = 'denc:v1:'
+const DEVICE_KEY_KEY = 'localEncryption:deviceKey'
 const CONFIG_VERSION = 1
 const ENVELOPE_VERSION = 1
 const PBKDF2_ITERATIONS = 210_000
@@ -67,8 +72,11 @@ interface LocalEnvelope {
   ct: string
 }
 
-/** Unwrapped data key. Stored only in memory, never in IndexedDB. */
+/** Unwrapped passcode data key. Stored only in memory, never in IndexedDB. */
 let dataKey: CryptoKey | null = null
+/** Non-extractable device key used when no passcode has been configured. */
+let deviceDataKey: CryptoKey | null = null
+let deviceKeyPromise: Promise<CryptoKey> | null = null
 
 function bytesToBase64(bytes: Uint8Array): string {
   let binary = ''
@@ -129,6 +137,44 @@ export async function isLocalEncryptionConfigured(): Promise<boolean> {
 
 export function isLocalEncryptionUnlocked(): boolean {
   return dataKey !== null
+}
+
+/**
+ * A per-browser key for rows written before (or without) a passcode. It is
+ * non-extractable, so Dexie holds opaque ciphertext rather than readable text.
+ */
+async function getDeviceDataKey(): Promise<CryptoKey> {
+  if (deviceDataKey) return deviceDataKey
+  if (deviceKeyPromise) return deviceKeyPromise
+
+  deviceKeyPromise = (async () => {
+    const entry = await db.meta.get(DEVICE_KEY_KEY)
+    const stored = entry?.value
+    if (stored instanceof CryptoKey) {
+      deviceDataKey = stored
+      return stored
+    }
+
+    const generated = await crypto.subtle.generateKey(
+      { name: 'AES-GCM', length: 256 },
+      false,
+      ['encrypt', 'decrypt'],
+    )
+    await db.meta.put({ key: DEVICE_KEY_KEY, value: generated })
+    deviceDataKey = generated
+    return generated
+  })().catch((error) => {
+    deviceKeyPromise = null
+    throw error
+  })
+
+  return deviceKeyPromise
+}
+
+export async function clearLocalEncryptionKeys(): Promise<void> {
+  dataKey = null
+  deviceDataKey = null
+  deviceKeyPromise = null
 }
 
 export interface LocalEncryptionState {
@@ -264,9 +310,13 @@ export function isLocalEncryptedText(text: string): boolean {
   return text.startsWith(TEXT_PREFIX)
 }
 
-function parseEnvelope(text: string): LocalEnvelope | null {
-  if (!isLocalEncryptedText(text)) return null
-  const payload = text.slice(TEXT_PREFIX.length)
+export function isDeviceEncryptedText(text: string): boolean {
+  return text.startsWith(DEVICE_TEXT_PREFIX)
+}
+
+function parseEnvelope(text: string, prefix: string): LocalEnvelope | null {
+  if (!text.startsWith(prefix)) return null
+  const payload = text.slice(prefix.length)
   try {
     // Current rows store base64url(JSON) so the ciphertext metadata has no `{`
     // to confuse the E2EE envelope detector. Accept raw JSON too so any row
@@ -292,6 +342,41 @@ function parseEnvelope(text: string): LocalEnvelope | null {
   }
 }
 
+export async function encryptDeviceText(text: string): Promise<string> {
+  if (!text) return text
+  const key = await getDeviceDataKey()
+  const iv = randomBytes(IV_BYTES)
+  const ciphertext = await crypto.subtle.encrypt(
+    { name: 'AES-GCM', iv },
+    key,
+    encoder.encode(text),
+  )
+  const envelope: LocalEnvelope = {
+    v: ENVELOPE_VERSION,
+    iv: bytesToBase64Url(iv),
+    ct: bytesToBase64Url(new Uint8Array(ciphertext)),
+  }
+  return `${DEVICE_TEXT_PREFIX}${bytesToBase64Url(
+    encoder.encode(JSON.stringify(envelope)),
+  )}`
+}
+
+async function decryptDeviceText(text: string): Promise<string> {
+  const envelope = parseEnvelope(text, DEVICE_TEXT_PREFIX)
+  if (!envelope) return LOCAL_DECRYPTION_FAILED_MESSAGE
+  const key = await getDeviceDataKey()
+  try {
+    const plaintext = await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: base64UrlToBytes(envelope.iv) },
+      key,
+      base64UrlToBytes(envelope.ct),
+    )
+    return decoder.decode(plaintext)
+  } catch {
+    return LOCAL_DECRYPTION_FAILED_MESSAGE
+  }
+}
+
 /** True once at-rest protection exists and the current session can write. */
 export async function canWriteLocalText(): Promise<boolean> {
   const configured = await isLocalEncryptionConfigured()
@@ -301,32 +386,39 @@ export async function canWriteLocalText(): Promise<boolean> {
 /**
  * Prepare a value for storage.
  *
- * When local protection is enabled the text is encrypted and `encrypted: true`
- * is returned; otherwise the caller keeps whatever it had (legacy plaintext,
- * or the server's E2EE flag) and no encryption happens.
+ * Non-empty text is always encrypted: with the passcode-derived key when local
+ * protection is set up, otherwise with the per-browser device key. The returned
+ * `encrypted` flag is kept in sync with what was written.
  */
 export async function sealStoredText(
   text: string,
   configured: boolean,
 ): Promise<{ text: string; encrypted?: boolean }> {
-  if (!text || !configured) return { text }
-  if (!dataKey) throw new LocalEncryptionLockedError()
-  return { text: await encryptLocalText(text), encrypted: true }
+  if (!text) return { text }
+  if (configured) {
+    if (!dataKey) throw new LocalEncryptionLockedError()
+    return { text: await encryptLocalText(text), encrypted: true }
+  }
+  // No passcode yet: still wrap the value so Dexie never stores plaintext.
+  return { text: await encryptDeviceText(text), encrypted: true }
 }
 
 /**
- * Decrypt a stored value for display. Rows written before local protection
- * existed (including E2EE messages stored as plaintext) have no `lenc:` prefix
- * and are returned untouched. While locked, a placeholder is returned instead
- * of throwing so live queries keep working.
+ * Decrypt a stored value for display. Both passcode (`lenc:v1:`) and device
+ * (`denc:v1:`) envelopes are detected from the value itself. Rows written by an
+ * older build have neither prefix and are returned untouched. While locked, a
+ * placeholder is returned instead of throwing so live queries keep working.
  */
 export async function decryptStoredText(
   text: string,
-  encrypted?: boolean,
+  _encrypted?: boolean,
 ): Promise<string> {
-  if (!encrypted || !isLocalEncryptedText(text)) return text
-  if (!dataKey) return LOCAL_LOCKED_MESSAGE
-  return decryptLocalText(text)
+  if (isLocalEncryptedText(text)) {
+    if (!dataKey) return LOCAL_LOCKED_MESSAGE
+    return decryptLocalText(text)
+  }
+  if (isDeviceEncryptedText(text)) return decryptDeviceText(text)
+  return text
 }
 
 /**
@@ -336,11 +428,14 @@ export async function decryptStoredText(
  */
 export async function decryptStoredTextForWrite(
   text: string,
-  encrypted?: boolean,
+  _encrypted?: boolean,
 ): Promise<string> {
-  if (!encrypted || !isLocalEncryptedText(text)) return text
-  if (!dataKey) throw new LocalEncryptionLockedError()
-  return decryptLocalText(text)
+  if (isLocalEncryptedText(text)) {
+    if (!dataKey) throw new LocalEncryptionLockedError()
+    return decryptLocalText(text)
+  }
+  if (isDeviceEncryptedText(text)) return decryptDeviceText(text)
+  return text
 }
 
 export async function encryptLocalText(text: string): Promise<string> {
@@ -364,7 +459,7 @@ export async function encryptLocalText(text: string): Promise<string> {
 export async function decryptLocalText(text: string): Promise<string> {
   if (!isLocalEncryptedText(text)) return text
 
-  const envelope = parseEnvelope(text)
+  const envelope = parseEnvelope(text, TEXT_PREFIX)
   if (!envelope) return LOCAL_DECRYPTION_FAILED_MESSAGE
   if (!dataKey) throw new LocalEncryptionLockedError()
 

@@ -27,6 +27,8 @@ export const API_ROUTES = {
   userConversations: (userId: string) => `/users/${encodeURIComponent(userId)}/conversations`,
   messages: (conversationId: string) =>
     `/conversations/${encodeURIComponent(conversationId)}/messages`,
+  message: (conversationId: string, messageId: string) =>
+    `/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`,
   messagesBulk: '/messages/bulk',
   linkPreview: '/link-preview',
   attachmentUpload: (conversationId: string) =>
@@ -158,6 +160,19 @@ export async function listMessagesPage(
 
   throw new Error(
     'Unexpected messages response from the server (expected a message page).',
+  )
+}
+
+/** Fetch one stored message (used by the service worker for notifications). */
+export function getMessage(
+  conversationId: string,
+  messageId: string,
+  token?: string | null,
+) {
+  return apiRequest<MessageResponse>(
+    API_ROUTES.message(conversationId, messageId),
+    {},
+    token,
   )
 }
 
